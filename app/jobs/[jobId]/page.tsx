@@ -93,12 +93,35 @@ export default async function JobDetailPage(props: {
     $or: [{ jobId: jobId }, { jobId: Number(jobId) }],
   });
 
-  const trucky = await getTruckyFullJobData(jobId);
+  const isNismaraJob =
+    localJob?.tracker === "Nismara" ||
+    (Boolean(localJob) && /^\d+$/.test(jobId) && Number(jobId) < 1_000_000);
+
+  const trucky = isNismaraJob
+    ? { details: null, events: [] }
+    : await getTruckyFullJobData(jobId);
 
   if (!localJob && !trucky.details) notFound();
 
   const details = trucky.details || {};
-  const events = trucky.events || [];
+  const events = isNismaraJob
+    ? (Array.isArray(localJob?.fines_events) ? localJob.fines_events : []).map(
+        (fine: any) => ({
+          event_type: "fined",
+          created_at: localJob?.completedAt || localJob?.updatedAt,
+          attributes: {
+            offence: fine.offenceName || "Traffic Fine",
+            amount: fine.amount || 0,
+          },
+        }),
+      )
+    : trucky.events || [];
+  const fuelUsedL = Number(
+    localJob?.fuelUsedL ??
+      localJob?.checkpoint?.fuelUsedLiters ??
+      details?.fuel_used_l ??
+      0,
+  );
   const isCompleted =
     localJob?.jobStatus === "COMPLETED" || details?.status === "completed";
 
@@ -480,7 +503,7 @@ export default async function JobDetailPage(props: {
           <StatBox
             icon={<Fuel className="text-green-500 dark:text-green-400" />}
             label="Fuel"
-            value={`${details?.fuel_used_l?.toFixed(1) || 0} L`}
+            value={`${fuelUsedL.toFixed(1)} L`}
           />
           <StatBox
             icon={<ShieldAlert className="text-red-500 dark:text-red-400" />}
@@ -1048,12 +1071,15 @@ export default async function JobDetailPage(props: {
                         </span>
                       )}
                     </Link>
-                  ) : details?.game_id && details?.cargo_id ? (
+                  ) : (details?.game_id || localJob?.gameId) &&
+                    (details?.cargo_id || localJob?.cargoId) ? (
                     <Link
-                      href={`/cargo-market/${details.game_id}/${details.cargo_id}`}
+                      href={`/cargo-market/${details?.game_id || localJob?.gameId}/${details?.cargo_id || localJob?.cargoId}`}
                       className="text-primary hover:underline font-medium text-sm w-fit flex items-center gap-1"
                     >
-                      {details.cargo_name || "Tidak diketahui"}{" "}
+                      {details?.cargo_name ||
+                        localJob?.cargoName ||
+                        "Tidak diketahui"}{" "}
                       {localJob?.lockedCargoPrice && (
                         <span className="text-muted-foreground">
                           ({localJob.lockedCargoPrice} NC/km)
