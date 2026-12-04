@@ -8,6 +8,7 @@ import FleetStore from "@/lib/models/FleetStore";
 import { FLEET_MAINTENANCE_INTERVALS } from "@/lib/fleetMaintenance";
 import Transaction from "@/lib/models/Transaction";
 import Fleet from "@/lib/models/Fleet";
+import { formatFleetNumber } from "@/lib/fleetNumber";
 import User from "@/lib/models/User";
 import Garage from "@/lib/models/Garage";
 import { revalidatePath } from "next/cache";
@@ -59,20 +60,15 @@ export async function POST(
     managerDiscordId = String(session.user.discordId);
 
     const body = await request.json();
-    let rawPlatNumber = body.platNumber || "";
+    const rawPlatNumber = body.platNumber || "";
     const truckyId = body.truckyId;
 
-    if (!rawPlatNumber) {
+    if (!rawPlatNumber.trim()) {
       return NextResponse.json(
         { error: "Plat kendaraan harus diisi" },
         { status: 400 },
       );
     }
-
-    // Auto-format Plat Number to NL-XXX
-    let platNumber = rawPlatNumber.trim().toUpperCase().replace(/\s+/g, "");
-    platNumber = platNumber.replace(/^NL-?/, ""); // Remove existing NL or NL- if any
-    platNumber = `NL-${platNumber}`;
 
     if (!truckyId) {
       return NextResponse.json(
@@ -117,6 +113,12 @@ export async function POST(
         { status: 403 },
       );
     }
+
+    // Auto-format plat number: NC-XXX for coaches (bus), NL-XXX for trucks
+    const platNumber = formatFleetNumber(
+      rawPlatNumber,
+      order.fleetStoreId?.type,
+    );
 
     // Uniqueness check: pastikan ID Trucky dan Plat Nomor belum pernah dipakai
     const duplicateFleet = await Fleet.findOne({

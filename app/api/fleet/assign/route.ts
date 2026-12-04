@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import mongoose from "mongoose";
 import Fleet from "@/lib/models/Fleet";
+import FleetStore from "@/lib/models/FleetStore";
+import { formatFleetNumber } from "@/lib/fleetNumber";
 import "@/lib/models/FleetStore"; // Ensure it's registered for populate
 import "@/lib/models/User"; // Ensure it's registered for populate
 import "@/lib/models/FleetBrand";
@@ -66,9 +68,13 @@ export async function POST(request: Request) {
       );
     }
 
-    let formattedPlatNumber = data.fleet_number.trim().toUpperCase().replace(/\s+/g, "");
-    formattedPlatNumber = formattedPlatNumber.replace(/^NL-?/, "");
-    formattedPlatNumber = `NL-${formattedPlatNumber}`;
+    const storeModel = await FleetStore.findById(data.model)
+      .select("type")
+      .lean();
+    const formattedPlatNumber = formatFleetNumber(
+      data.fleet_number,
+      (storeModel as { type?: string } | null)?.type,
+    );
 
     const newFleet = await Fleet.create({
       id: data.id,

@@ -13,6 +13,7 @@ export default function OrderListClient({ orders, historyOrders = [], managerDis
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [completeModalOpen, setCompleteModalOpen] = useState(false);
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
+  const [selectedOrderType, setSelectedOrderType] = useState<string>("truck");
   const [platNumber, setPlatNumber] = useState("");
   const [truckyId, setTruckyId] = useState("");
 
@@ -31,8 +32,9 @@ export default function OrderListClient({ orders, historyOrders = [], managerDis
     }
   };
 
-  const openCompleteModal = (id: string) => {
+  const openCompleteModal = (id: string, vehicleType?: string) => {
     setSelectedOrderId(id);
+    setSelectedOrderType(vehicleType || "truck");
     setPlatNumber("");
     setTruckyId("");
     setCompleteModalOpen(true);
@@ -152,7 +154,7 @@ export default function OrderListClient({ orders, historyOrders = [], managerDis
 
                         {isMyClaim && (
                           <button
-                            onClick={() => openCompleteModal(order._id.toString())}
+                            onClick={() => openCompleteModal(order._id.toString(), order.fleetStoreId?.type)}
                             disabled={processingId === order._id.toString()}
                             className="w-full py-2 bg-emerald-500 hover:bg-emerald-600 text-white rounded-lg font-bold uppercase tracking-widest text-[10px] transition-colors shadow-lg shadow-emerald-500/20 flex items-center justify-center gap-2"
                           >
@@ -260,7 +262,11 @@ export default function OrderListClient({ orders, historyOrders = [], managerDis
                 type="text" 
                 value={platNumber}
                 onChange={(e) => setPlatNumber(e.target.value)}
-                placeholder="Contoh: NL-1000"
+                placeholder={
+                  selectedOrderType === "bus"
+                    ? "Contoh: NC-022"
+                    : "Contoh: NL-1000"
+                }
                 className="w-full px-4 py-3 bg-background border border-border rounded-xl font-bold uppercase placeholder:normal-case placeholder:font-normal focus:outline-none focus:border-primary/50 focus:ring-1 focus:ring-primary/50 transition-all"
               />
             </div>
