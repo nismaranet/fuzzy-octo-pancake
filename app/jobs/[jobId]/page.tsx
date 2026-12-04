@@ -2,7 +2,8 @@ import clientPromise from "@/lib/mongodb";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { getTruckyFullJobData, getCompanyMembersMap } from "@/lib/trucky";
-import IncidentLogs from "@/components/IncidentLogs";
+import { loadJobRoutePoints } from "@/lib/jobRouteLoader";
+import JobRouteAndIncidents from "@/components/JobRouteAndIncidents";
 import AppealButton from "./AppealButton";
 import DecoratedAvatar from "@/components/profile/DecoratedAvatar";
 import UserBadges from "@/components/icons/UserBadges";
@@ -105,17 +106,47 @@ export default async function JobDetailPage(props: {
 
   const details = trucky.details || {};
   const events = isNismaraJob
-    ? (Array.isArray(localJob?.fines_events) ? localJob.fines_events : []).map(
-        (fine: any) => ({
-          event_type: "fined",
-          created_at: localJob?.completedAt || localJob?.updatedAt,
-          attributes: {
-            offence: fine.offenceName || "Traffic Fine",
-            amount: fine.amount || 0,
-          },
-        }),
-      )
+    ? Array.isArray(localJob?.incidents) && localJob.incidents.length > 0
+      ? localJob.incidents
+      : (Array.isArray(localJob?.fines_events) ? localJob.fines_events : []).map(
+          (fine: any) => ({
+            event_type: "fined",
+            created_at: localJob?.completedAt || localJob?.updatedAt,
+            attributes: {
+              offence: fine.offenceName || "Traffic Fine",
+              amount: fine.amount || 0,
+            },
+          }),
+        )
     : trucky.events || [];
+  const loadedRoute = await loadJobRoutePoints(localJob);
+  const resolvedGameId = String(
+    localJob?.gameId ||
+      details?.game_id ||
+      (String(localJob?.game || details?.game_name || "")
+        .toUpperCase()
+        .includes("ATS")
+        ? "2"
+        : "1"),
+  );
+  const serializedEvents = (Array.isArray(events) ? events : []).map(
+    (ev: Record<string, unknown>) => ({
+      event_type:
+        typeof ev?.event_type === "string" ? ev.event_type : "collision",
+      created_at: ev?.created_at
+        ? new Date(ev.created_at as string | number | Date).toISOString()
+        : undefined,
+      updated_at: ev?.updated_at
+        ? new Date(ev.updated_at as string | number | Date).toISOString()
+        : undefined,
+      x: Number.isFinite(Number(ev?.x)) ? Number(ev.x) : undefined,
+      z: Number.isFinite(Number(ev?.z)) ? Number(ev.z) : undefined,
+      attributes: ev?.attributes
+        ? JSON.parse(JSON.stringify(ev.attributes))
+        : undefined,
+    }),
+  );
+
   const fuelUsedL = Number(
     localJob?.fuelUsedL ??
       localJob?.checkpoint?.fuelUsedLiters ??
@@ -527,7 +558,18 @@ export default async function JobDetailPage(props: {
 
         {/* --- MAIN CONTENT GRID --- */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-          <div className="lg:col-span-2 space-y-8">
+          <JobRouteAndIncidents
+            gameId={resolvedGameId}
+            isCoach={isCoach}
+            sourceCity={localJob?.sourceCity || details?.source_city || ""}
+            destinationCity={
+              localJob?.destinationCity || details?.destination_city || ""
+            }
+            routePoints={loadedRoute.points}
+            routeExpired={loadedRoute.expired}
+            routeSource={loadedRoute.source}
+            events={serializedEvents}
+          >
             {/* --- COACH TRANSIT & STOPS TIMELINE --- */}
             {isCoach && stops.length > 0 && (
               <div className="glass-panel p-8 rounded-[2.5rem] border-sky-500/30 bg-card relative overflow-hidden">
@@ -948,14 +990,7 @@ export default async function JobDetailPage(props: {
                 )}
               </div>
             )}
-            <div className="glass-panel p-8 rounded-[2.5rem] border-slate-200 dark:border-white/5 bg-card">
-              <h3 className="text-xl font-bold text-foreground mb-8 flex items-center gap-3">
-                <AlertCircle className="text-red-500 dark:text-red-400 w-5 h-5" />{" "}
-                Catatan Insiden
-              </h3>
-              <IncidentLogs events={events} />
-            </div>
-          </div>
+          </JobRouteAndIncidents>
 
           <div className="space-y-6">
             <div className="glass-panel p-8 rounded-[2.5rem] border-slate-200 dark:border-white/5 bg-card">

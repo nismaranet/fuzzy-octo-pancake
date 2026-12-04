@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useMemo } from "react";
-import { ShieldAlert, ChevronDown, Info, Zap } from "lucide-react";
+import { ShieldAlert, ChevronDown, Info, Zap, MapPin } from "lucide-react";
 
 // Helper Format Waktu ke WIB
 function formatWIB(dateInput: string | Date | undefined) {
@@ -24,7 +24,13 @@ function formatOffence(text: string | undefined) {
   return text.replace(/_/g, " ");
 }
 
-export default function IncidentLogs({ events }: { events: any[] }) {
+export default function IncidentLogs({
+  events,
+  onLocateIncident,
+}: {
+  events: any[];
+  onLocateIncident?: (incident: any, sortedIndex: number) => void;
+}) {
   const [visibleCount, setVisibleCount] = useState(5);
 
   // Mengurutkan data kejadian dari yang paling lama (pertama) ke paling baru (terakhir)
@@ -61,6 +67,10 @@ export default function IncidentLogs({ events }: { events: any[] }) {
         const isFined = event.event_type === "fined";
         const isCollision = event.event_type === "collision";
         const damageData = event.attributes?.damage;
+        const hasCoord =
+          Number.isFinite(Number(event.x)) &&
+          Number.isFinite(Number(event.z)) &&
+          (Number(event.x) !== 0 || Number(event.z) !== 0);
 
         return (
           <div
@@ -87,6 +97,17 @@ export default function IncidentLogs({ events }: { events: any[] }) {
             </div>
 
             <div className="flex items-center gap-3">
+              {onLocateIncident && hasCoord && (
+                <button
+                  type="button"
+                  onClick={() => onLocateIncident(event, idx)}
+                  title="Tampilkan lokasi insiden di peta rute"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-200/80 hover:bg-primary/20 text-slate-700 hover:text-primary dark:bg-white/10 dark:hover:bg-primary/20 dark:text-slate-300 dark:hover:text-primary transition-colors border border-slate-300/60 dark:border-white/10"
+                >
+                  <MapPin size={12} />
+                  <span className="hidden sm:inline">Peta</span>
+                </button>
+              )}
               {/* Jika Fined, tampilkan nominal denda */}
               {isFined && event.attributes?.amount && (
                 <span className="text-orange-600 dark:text-orange-400 font-black">
