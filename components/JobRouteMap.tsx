@@ -62,7 +62,6 @@ export interface JobRouteMapProps {
   incidents?: JobRouteIncident[];
   focusedIncidentSignal?: { index: number; nonce: number } | null;
   routeExpired?: boolean;
-  routeSource?: "r2" | "legacy" | "none";
   showIncidents?: boolean;
   onToggleIncidents?: () => void;
 }
@@ -242,7 +241,6 @@ export default function JobRouteMap({
   incidents = [],
   focusedIncidentSignal,
   routeExpired = false,
-  routeSource = "none",
   showIncidents: controlledShowIncidents,
   onToggleIncidents,
 }: JobRouteMapProps) {
@@ -661,24 +659,19 @@ export default function JobRouteMap({
           style={{ backgroundColor: mapDef.bgColor }}
         />
 
-        {/* Top-Left Telemetry Badge */}
+        {/* Top-Left Map Badge */}
         <div className="absolute top-3 left-3 z-[400] flex flex-wrap items-center gap-1.5 pointer-events-none">
           <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-slate-950/85 text-white border border-white/15 backdrop-blur-md">
-            {isAts ? "ATS Map" : "ETS2 Map"}
+            {isAts ? "ATS" : "ETS2"}
           </span>
           {points.length > 0 && (
             <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-slate-950/85 text-emerald-400 border border-emerald-500/30 backdrop-blur-md">
-              {points.length.toLocaleString()} Titik • {speedSummary.realPct}% Real
+              {speedSummary.realPct}% Real Miles
             </span>
           )}
           {mappedIncidents.length > 0 && (
             <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-slate-950/85 text-rose-400 border border-rose-500/30 backdrop-blur-md">
               {mappedIncidents.length} Insiden
-            </span>
-          )}
-          {routeSource === "r2" && (
-            <span className="hidden sm:inline-flex px-2 py-1 rounded-full text-[9px] font-bold uppercase tracking-wider bg-slate-950/75 text-sky-400 border border-sky-500/20 backdrop-blur-md">
-              Cloud Archive
             </span>
           )}
         </div>
@@ -750,14 +743,14 @@ export default function JobRouteMap({
           </button>
         </div>
 
-        {/* Expired Route Notice (e.g. R2 404 while incidents still shown) */}
+        {/* Expired Route Notice (while incidents still shown) */}
         {routeExpired && points.length === 0 && (
           <div className="absolute bottom-3 left-3 right-3 z-[400] pointer-events-none flex justify-center">
             <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-amber-950/90 border border-amber-500/40 text-amber-200 text-xs font-medium backdrop-blur-md shadow-lg">
               <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
               <span>
-                Berkas jalur rute tidak ditemukan di arsip (404). Hanya pin
-                insiden yang dapat ditampilkan.
+                Jalur rute untuk pengiriman ini tidak tersedia. Hanya lokasi
+                insiden yang ditampilkan.
               </span>
             </div>
           </div>
@@ -797,7 +790,7 @@ export default function JobRouteMap({
 
         {mappedIncidents.length > 0 && (
           <span className="text-[10px] text-slate-500 dark:text-slate-500">
-            Klik pin insiden atau baris di Catatan Insiden untuk melihat detail lokasi
+            Klik pin atau tombol Peta di Catatan Insiden untuk melihat lokasi
           </span>
         )}
       </div>

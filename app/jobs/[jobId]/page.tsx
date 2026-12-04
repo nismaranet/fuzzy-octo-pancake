@@ -567,7 +567,6 @@ export default async function JobDetailPage(props: {
             }
             routePoints={loadedRoute.points}
             routeExpired={loadedRoute.expired}
-            routeSource={loadedRoute.source}
             events={serializedEvents}
           >
             {/* --- COACH TRANSIT & STOPS TIMELINE --- */}

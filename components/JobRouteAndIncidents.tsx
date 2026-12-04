@@ -23,7 +23,6 @@ export interface JobRouteAndIncidentsProps {
   destinationCity?: string;
   routePoints: RouteTuple[];
   routeExpired?: boolean;
-  routeSource?: "r2" | "legacy" | "none";
   events: JobRouteIncident[];
   /** Server-rendered sections displayed between the Route Map and Incident Logs */
   children?: ReactNode;
@@ -36,7 +35,6 @@ export default function JobRouteAndIncidents({
   destinationCity,
   routePoints,
   routeExpired = false,
-  routeSource = "none",
   events,
   children,
 }: JobRouteAndIncidentsProps) {
@@ -88,8 +86,7 @@ export default function JobRouteAndIncidents({
                 Peta Rute Perjalanan
               </h3>
               <p className="text-xs text-slate-500 mt-1">
-                Visualisasi jejak perjalanan berdasarkan kecepatan serta titik
-                insiden di sepanjang rute
+                Jalur perjalanan berdasarkan kecepatan dan lokasi insiden
               </p>
             </div>
           </div>
@@ -103,7 +100,6 @@ export default function JobRouteAndIncidents({
             incidents={events}
             focusedIncidentSignal={focusedIncidentSignal}
             routeExpired={routeExpired}
-            routeSource={routeSource}
             showIncidents={showIncidents}
             onToggleIncidents={() => setShowIncidents((v) => !v)}
           />
@@ -115,11 +111,10 @@ export default function JobRouteAndIncidents({
           </div>
           <div>
             <h3 className="text-sm font-bold text-foreground">
-              Arsip Rute Tidak Tersedia
+              Peta Rute Tidak Tersedia
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Data koordinat jalur perjalanan untuk job ini telah dihapus atau
-              tidak lagi tersedia di server penyimpanan rute (404).
+              Jalur perjalanan untuk pengiriman ini sudah tidak tersedia.
             </p>
           </div>
         </div>
