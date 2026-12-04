@@ -376,10 +376,12 @@ export default function JobRouteMap({
         ),
         minZoom: resolvedInfo.minZoom,
         maxZoom: effectiveMaxZoom,
+        zoomSnap: 0.25,
+        zoomDelta: 0.5,
         zoomControl: false,
         attributionControl: false,
-        maxBounds: L.latLngBounds(worldBounds).pad(0.25),
-        maxBoundsViscosity: 0.75,
+        maxBounds: L.latLngBounds(worldBounds).pad(0.15),
+        maxBoundsViscosity: 0.85,
         preferCanvas: true,
       });
 
@@ -564,7 +566,7 @@ export default function JobRouteMap({
         const bounds = L.latLngBounds(fitPoints);
         routeBoundsRef.current = bounds;
         map.fitBounds(bounds, {
-          padding: [48, 48],
+          padding: [36, 36],
           maxZoom: Math.min(effectiveMaxZoom - 1, resolvedInfo.maxZoom),
           animate: false,
         });
@@ -640,7 +642,7 @@ export default function JobRouteMap({
     const map = mapRef.current;
     if (!map) return;
     if (routeBoundsRef.current) {
-      map.fitBounds(routeBoundsRef.current, { padding: [48, 48] });
+      map.fitBounds(routeBoundsRef.current, { padding: [36, 36] });
     }
   };
 
@@ -648,11 +650,16 @@ export default function JobRouteMap({
     <div className="space-y-3">
       {/* Map Viewport */}
       <div
-        className={`relative w-full overflow-hidden rounded-3xl border border-slate-200 dark:border-white/10 bg-[#090d16] transition-all duration-300 ${
+        className={`relative w-full overflow-hidden rounded-3xl border border-slate-200 dark:border-white/10 transition-all duration-300 ${
           isExpanded ? "h-[600px] sm:h-[680px]" : "h-[360px] sm:h-[430px]"
         }`}
+        style={{ backgroundColor: mapDef.bgColor }}
       >
-        <div ref={containerRef} className="w-full h-full z-0" />
+        <div
+          ref={containerRef}
+          className="nismara-job-route-map w-full h-full z-0"
+          style={{ backgroundColor: mapDef.bgColor }}
+        />
 
         {/* Top-Left Telemetry Badge */}
         <div className="absolute top-3 left-3 z-[400] flex flex-wrap items-center gap-1.5 pointer-events-none">
@@ -795,8 +802,17 @@ export default function JobRouteMap({
         )}
       </div>
 
-      {/* Scoped dark popup styling for Leaflet */}
+      {/* Scoped dark canvas + popup styling for Leaflet */}
       <style jsx global>{`
+        .nismara-job-route-map.leaflet-container {
+          background: ${mapDef.bgColor} !important;
+          font-family: inherit;
+        }
+        .nismara-route-endpoint-icon,
+        .nismara-route-incident-icon {
+          background: transparent !important;
+          border: none !important;
+        }
         .nismara-route-dark-popup .leaflet-popup-content-wrapper {
           background: rgba(9, 13, 22, 0.96);
           border: 1px solid rgba(255, 255, 255, 0.14);
