@@ -4,6 +4,7 @@ import Link from "next/link";
 import { getTruckyFullJobData, getCompanyMembersMap } from "@/lib/trucky";
 import { loadJobRoutePoints } from "@/lib/jobRouteLoader";
 import JobRouteAndIncidents from "@/components/JobRouteAndIncidents";
+import JobHardcoreCard from "@/components/JobHardcoreCard";
 import AppealButton from "./AppealButton";
 import DecoratedAvatar from "@/components/profile/DecoratedAvatar";
 import UserBadges from "@/components/icons/UserBadges";
@@ -11,6 +12,7 @@ import {
   ArrowLeft,
   Truck,
   Bus,
+  Car,
   Users,
   MapPin,
   Compass,
@@ -167,6 +169,18 @@ export default async function JobDetailPage(props: {
       details?.stats_type || details?.type || localJob?.statsType || "",
     ).startsWith("coaches");
 
+  const isRoadTrip =
+    !isCoach &&
+    (localJob?.jobCategory === "car" ||
+      ["dispatch job", "dispatch_job", "car quick job", "car_quick_job"].includes(
+        String(localJob?.marketType || details?.market || "").toLowerCase(),
+      ) ||
+      String(
+        details?.stats_type || details?.type || localJob?.statsType || "",
+      )
+        .toLowerCase()
+        .startsWith("road trip"));
+
   const rawStops =
     Array.isArray(localJob?.stops) && localJob.stops.length > 0
       ? localJob.stops
@@ -246,7 +260,7 @@ export default async function JobDetailPage(props: {
   const tDamage = details?.trailers_damage ?? localJob?.damage?.trailer ?? 0;
   const cDamage = details?.cargo_damage ?? localJob?.damage?.cargo ?? 0;
   const avgDamage = (
-    isCoach && tDamage === 0
+    (isCoach || isRoadTrip) && tDamage === 0
       ? (vDamage + cDamage) / 2
       : (vDamage + tDamage + cDamage) / 3
   ).toFixed(1);
@@ -367,6 +381,10 @@ export default async function JobDetailPage(props: {
             {isCoach ? (
               <div className="px-3 py-1.5 rounded-full border text-[10px] font-black uppercase tracking-widest bg-sky-500/15 text-sky-400 border-sky-500/30 flex items-center gap-1.5">
                 <Bus className="w-3.5 h-3.5" /> Coach / Bus
+              </div>
+            ) : isRoadTrip ? (
+              <div className="px-3 py-1.5 rounded-full border text-[10px] font-black uppercase tracking-widest bg-amber-500/15 text-amber-400 border-amber-500/30 flex items-center gap-1.5">
+                <Car className="w-3.5 h-3.5" /> Road Trip
               </div>
             ) : (
               <div className="px-3 py-1.5 rounded-full border text-[10px] font-black uppercase tracking-widest bg-orange-500/10 text-orange-400 border-orange-500/20 flex items-center gap-1.5">
@@ -561,6 +579,7 @@ export default async function JobDetailPage(props: {
           <JobRouteAndIncidents
             gameId={resolvedGameId}
             isCoach={isCoach}
+            isRoadTrip={isRoadTrip}
             sourceCity={localJob?.sourceCity || details?.source_city || ""}
             destinationCity={
               localJob?.destinationCity || details?.destination_city || ""
@@ -583,13 +602,26 @@ export default async function JobDetailPage(props: {
                       disinggahi selama perjalanan bus
                     </p>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span className="px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider bg-sky-500/15 text-sky-400 border border-sky-500/30">
                       {stops.length} Halte
                     </span>
                     <span className="px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
-                      {totalPassengers} Total Pax
+                      {totalPassengers} Penumpang
                     </span>
+                    {typeof localJob?.passengerSatisfaction === "number" && (
+                      <span
+                        className={`px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider border ${
+                          localJob.passengerSatisfaction >= 80
+                            ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/30"
+                            : localJob.passengerSatisfaction >= 60
+                              ? "bg-amber-500/15 text-amber-400 border-amber-500/30"
+                              : "bg-rose-500/15 text-rose-400 border-rose-500/30"
+                        }`}
+                      >
+                        Kepuasan {Math.round(localJob.passengerSatisfaction)}%
+                      </span>
+                    )}
                   </div>
                 </div>
 
@@ -661,7 +693,39 @@ export default async function JobDetailPage(props: {
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
+                        <div className="flex flex-wrap items-center justify-end gap-2 self-end sm:self-center shrink-0">
+                          {typeof stop.satisfactionAtStop === "number" &&
+                            stop.satisfactionAtStop >= 0 && (
+                              <span
+                                className={`px-2.5 py-1 rounded-xl text-xs font-black border ${
+                                  stop.satisfactionAtStop >= 80
+                                    ? "bg-emerald-500/15 text-emerald-500 dark:text-emerald-400 border-emerald-500/30"
+                                    : stop.satisfactionAtStop >= 60
+                                      ? "bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30"
+                                      : "bg-rose-500/15 text-rose-500 dark:text-rose-400 border-rose-500/30"
+                                }`}
+                              >
+                                Kepuasan {Math.round(stop.satisfactionAtStop)}%
+                              </span>
+                            )}
+                          {!isFirst &&
+                            (typeof stop.delayMinutes === "number" ||
+                              typeof stop.onTime === "boolean") && (
+                              <span
+                                className={`px-2.5 py-1 rounded-xl text-xs font-black border ${
+                                  Number(stop.delayMinutes || 0) > 0 ||
+                                  stop.onTime === false
+                                    ? "bg-rose-500/15 text-rose-500 dark:text-rose-400 border-rose-500/30"
+                                    : "bg-sky-500/15 text-sky-500 dark:text-sky-400 border-sky-500/30"
+                                }`}
+                              >
+                                {Number(stop.delayMinutes || 0) > 0
+                                  ? `Telat +${Math.round(Number(stop.delayMinutes))} mnt`
+                                  : stop.onTime === false
+                                    ? "Terlambat"
+                                    : "Tepat Waktu"}
+                              </span>
+                            )}
                           {Number(stop.passengersIn) > 0 && (
                             <span className="px-2.5 py-1 rounded-xl text-xs font-black bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
                               +{stop.passengersIn} Naik
@@ -1022,37 +1086,46 @@ export default async function JobDetailPage(props: {
               </div>
             </div>
 
-            <div className="glass-panel p-8 rounded-[2.5rem] border-slate-200 dark:border-white/5 bg-card">
-              <h3 className="text-lg font-bold text-foreground mb-6">Mode</h3>
-              <div className="space-y-4">
-                <div className="flex justify-between items-center py-2 border-b border-slate-200 dark:border-white/5">
-                  <span className="text-[10px] text-slate-500 font-bold uppercase">
-                    Special Contract
-                  </span>
-                  <span
-                    className={`text-xs font-black px-2 py-0.5 rounded ${localJob?.isSpecialContract ? "bg-primary/20 text-primary" : "bg-slate-100 dark:bg-white/5 text-slate-500"}`}
-                  >
-                    {localJob?.isSpecialContract ? "YES" : "NO"}
-                  </span>
-                </div>
-                <div className="flex justify-between items-center py-2">
-                  <span className="text-[10px] text-slate-500 font-bold uppercase">
-                    Hardcore Mode
-                  </span>
-                  {localJob?.isHardcore ? (
-                    <HardcoreStars rating={localJob.hardcoreRating || 0} />
-                  ) : (
-                    <span className="text-xs font-black px-2 py-0.5 rounded bg-slate-100 dark:bg-white/5 text-slate-500">
-                      NO
-                    </span>
-                  )}
-                </div>
-              </div>
-            </div>
+            <JobHardcoreCard
+              isHardcore={Boolean(localJob?.isHardcore)}
+              isCompleted={isCompleted}
+              isSpecialContract={Boolean(localJob?.isSpecialContract)}
+              isCoach={isCoach}
+              isRoadTrip={isRoadTrip}
+              hardcoreRating={Number(localJob?.hardcoreRating || 0)}
+              hardcorePoints={Number(localJob?.hardcorePoints || 0)}
+              hardcoreBonusNc={Number(localJob?.nc?.hardcore || 0)}
+              deliveryRating={localJob?.deliveryRating || null}
+              hardcoreStats={localJob?.hardcoreStats || null}
+              comfort={localJob?.comfort || null}
+              hardcoreDisqualifyReason={localJob?.hardcoreDisqualifyReason || null}
+              hardcoreSettingsAtStart={localJob?.hardcoreSettingsAtStart || null}
+              hardcoreSettingsAtFinish={localJob?.hardcoreSettingsAtFinish || null}
+              distanceKm={Number(localJob?.distanceKm ?? details?.driven_distance_km ?? 0)}
+              cargoMass={Number(localJob?.cargoMass ?? details?.cargo_mass_t ?? 0)}
+              maxDamagePct={
+                isCoach
+                  ? Number(vDamage)
+                  : isRoadTrip
+                    ? Math.max(Number(vDamage), Number(cDamage))
+                    : Math.max(Number(vDamage), Number(tDamage), Number(cDamage))
+              }
+              fuelUsedL={Number(localJob?.fuelUsedL ?? details?.fuel_used_l ?? 0)}
+              finesCount={
+                Array.isArray(localJob?.fines_events)
+                  ? localJob.fines_events.length
+                  : 0
+              }
+              statsType={localJob?.statsType || details?.stats_type || null}
+            />
 
             <div className="glass-panel p-8 rounded-[2.5rem] border-slate-200 dark:border-white/5 bg-card">
               <h3 className="text-lg font-bold text-foreground mb-6">
-                {isCoach ? "Detail Armada Bus" : "Detail Kendaraan"}
+                {isCoach
+                  ? "Detail Armada Bus"
+                  : isRoadTrip
+                    ? "Detail Mobil"
+                    : "Detail Kendaraan"}
               </h3>
               <div className="space-y-4">
                 {internalFleet ? (
@@ -1140,7 +1213,11 @@ export default async function JobDetailPage(props: {
                   </h4>
                   <div className="flex justify-between items-center text-xs">
                     <span className="text-slate-600 dark:text-gray-400 font-medium">
-                      {isCoach ? "Bus Utama" : "Truk Utama"}
+                      {isCoach
+                        ? "Bus Utama"
+                        : isRoadTrip
+                          ? "Mobil Utama"
+                          : "Truk Utama"}
                     </span>
                     <span
                       className={`${vDamage > 0 ? "text-red-500 dark:text-red-400" : "text-green-600 dark:text-green-400"} font-bold`}
@@ -1148,7 +1225,7 @@ export default async function JobDetailPage(props: {
                       {vDamage}%
                     </span>
                   </div>
-                  {(!isCoach || tDamage > 0) && (
+                  {((!isCoach && !isRoadTrip) || tDamage > 0) && (
                     <div className="flex justify-between items-center text-xs">
                       <span className="text-slate-600 dark:text-gray-400 font-medium">
                         Trailer
