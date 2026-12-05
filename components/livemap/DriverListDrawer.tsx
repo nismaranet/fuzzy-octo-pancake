@@ -1,8 +1,13 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Bus, MapPin, Radio, Search, Truck, X } from "lucide-react";
-import { getServerAccent, type LiveDriverPacket } from "./types";
+import { Bus, Car, MapPin, Radio, Search, Truck, X } from "lucide-react";
+import {
+  formatServerBadge,
+  getDriverDivision,
+  getServerAccent,
+  type LiveDriverPacket,
+} from "./types";
 
 interface DriverListDrawerProps {
   open: boolean;
@@ -74,7 +79,7 @@ export default function DriverListDrawer({
           </div>
           <p className="text-[11px] text-zinc-400 truncate mt-0.5">
             {mapName}
-            {lastUpdatedAt ? ` • Sync ${lastUpdatedAt}` : ""}
+            {lastUpdatedAt ? ` • Diperbarui ${lastUpdatedAt}` : ""}
           </p>
         </div>
 
@@ -116,7 +121,7 @@ export default function DriverListDrawer({
             </p>
             <p className="mt-1 text-[11px] text-zinc-400 leading-relaxed">
               {drivers.length === 0
-                ? "Buka ETS2 atau ATS dengan Nismara Companion aktif untuk langsung muncul di peta real-time."
+                ? "Buka ETS2 atau ATS bersama Nismara Companion agar posisi kamu tampil di peta."
                 : "Coba ubah kata kunci pencarian atau filter server."}
             </p>
           </div>
@@ -125,7 +130,12 @@ export default function DriverListDrawer({
             const accent = getServerAccent(driver.serverType, driver.isPaused);
             const isSelected = selectedDriverId === driver.discordId;
             const isFollowed = followDriverId === driver.discordId;
-            const isCoach = driver.jobCategory === "coach";
+            const division = getDriverDivision(driver);
+            const serverBadgeText = formatServerBadge(
+              driver.serverType,
+              driver.serverName,
+              driver.isPaused
+            );
             const speedInt = Math.max(0, Math.round(driver.speed || 0));
 
             return (
@@ -167,7 +177,7 @@ export default function DriverListDrawer({
                         className="shrink-0 font-mono text-[11px] font-black"
                         style={{ color: accent.hex }}
                       >
-                        {driver.isPaused ? "PAUSED" : `${speedInt} km/h`}
+                        {driver.isPaused ? "Jeda" : `${speedInt} km/h`}
                       </span>
                     </div>
 
@@ -180,16 +190,18 @@ export default function DriverListDrawer({
                       <span
                         className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-semibold ${accent.badgeClass}`}
                       >
-                        {isCoach ? (
+                        {division === "coach" ? (
                           <Bus className="h-2.5 w-2.5" />
+                        ) : division === "car" ? (
+                          <Car className="h-2.5 w-2.5" />
                         ) : (
                           <Truck className="h-2.5 w-2.5" />
                         )}
-                        {accent.label}
+                        {serverBadgeText}
                       </span>
                       {isFollowed && (
                         <span className="rounded bg-sky-500/20 px-1.5 py-0.5 font-bold text-sky-300">
-                          FOLLOW
+                          Diikuti
                         </span>
                       )}
                     </div>

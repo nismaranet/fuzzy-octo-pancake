@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import {
   Bus,
+  Car,
   Check,
   Crosshair,
   ExternalLink,
@@ -16,6 +17,8 @@ import {
 } from "lucide-react";
 import {
   formatGearLabel,
+  formatServerBadge,
+  getDriverDivision,
   getServerAccent,
   type LiveDriverPacket,
 } from "./types";
@@ -38,7 +41,12 @@ export default function DriverTelemetryCard({
   if (!driver) return null;
 
   const accent = getServerAccent(driver.serverType, driver.isPaused);
-  const isCoach = driver.jobCategory === "coach";
+  const division = getDriverDivision(driver);
+  const serverBadgeText = formatServerBadge(
+    driver.serverType,
+    driver.serverName,
+    driver.isPaused
+  );
   const speedInt = Math.max(0, Math.round(driver.speed || 0));
 
   const planned = driver.jobSummary?.plannedDistanceKm || 0;
@@ -106,8 +114,7 @@ export default function DriverTelemetryCard({
               <span
                 className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${accent.badgeClass}`}
               >
-                {accent.label}
-                {driver.serverName ? ` • ${driver.serverName}` : ""}
+                {serverBadgeText}
               </span>
             </div>
           </div>
@@ -117,7 +124,7 @@ export default function DriverTelemetryCard({
           type="button"
           onClick={onClose}
           className="rounded-lg p-1 text-zinc-400 hover:bg-white/10 hover:text-white transition-colors cursor-pointer"
-          aria-label="Tutup kartu telemetri"
+          aria-label="Tutup detail driver"
         >
           <X className="h-4 w-4" />
         </button>
@@ -127,10 +134,10 @@ export default function DriverTelemetryCard({
       <div className="mt-3 grid grid-cols-3 gap-2">
         <div className="rounded-xl border border-white/8 bg-white/[0.04] px-2.5 py-2">
           <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 flex items-center gap-1">
-            <Gauge className="h-3 w-3 text-sky-400" /> Speed
+            <Gauge className="h-3 w-3 text-sky-400" /> Kecepatan
           </p>
           <p className="mt-0.5 font-mono text-base font-black text-white">
-            {driver.isPaused ? "PAUSED" : `${speedInt}`}
+            {driver.isPaused ? "Jeda" : `${speedInt}`}
             {!driver.isPaused && (
               <span className="ml-1 text-[10px] font-semibold text-zinc-400">km/h</span>
             )}
@@ -151,10 +158,15 @@ export default function DriverTelemetryCard({
             Divisi
           </p>
           <p className="mt-0.5 flex items-center gap-1 text-xs font-bold text-white pt-1">
-            {isCoach ? (
+            {division === "coach" ? (
               <>
                 <Bus className="h-3.5 w-3.5 text-amber-400" />
                 <span>Coach</span>
+              </>
+            ) : division === "car" ? (
+              <>
+                <Car className="h-3.5 w-3.5 text-emerald-400" />
+                <span>Road Trip</span>
               </>
             ) : (
               <>
@@ -220,13 +232,13 @@ export default function DriverTelemetryCard({
           }`}
         >
           <Crosshair className="h-3.5 w-3.5" />
-          <span>{isFollowed ? "Mengikuti Kamera" : "Follow Kamera"}</span>
+          <span>{isFollowed ? "Mengikuti" : "Ikuti"}</span>
         </button>
 
         <button
           type="button"
           onClick={handleShareLink}
-          title="Salin link lokasi driver"
+          title="Salin tautan lokasi driver"
           className="inline-flex items-center justify-center rounded-xl border border-white/15 bg-white/8 px-3 py-2 text-xs font-bold text-zinc-200 hover:bg-white/15 hover:text-white transition-all cursor-pointer"
         >
           {copied ? (

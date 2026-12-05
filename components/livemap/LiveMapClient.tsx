@@ -12,6 +12,7 @@ import LiveMapControls from "./LiveMapControls";
 import DriverListDrawer from "./DriverListDrawer";
 import DriverTelemetryCard from "./DriverTelemetryCard";
 import {
+  getDriverDivision,
   normalizeServerBucket,
   type CategoryFilter,
   type LiveDriverPacket,
@@ -23,7 +24,7 @@ const LiveMapCanvas = dynamic(() => import("./LiveMapCanvas"), {
   ssr: false,
   loading: () => (
     <div className="flex h-full w-full items-center justify-center bg-[#080c14] text-zinc-400 text-xs font-semibold">
-      Memuat mesin peta Nismara Live Map...
+      Memuat peta...
     </div>
   ),
 });
@@ -55,9 +56,6 @@ export default function LiveMapClient() {
   } | null>(null);
   const [lastUpdatedAt, setLastUpdatedAt] = useState<string | null>(null);
   const [isPollingPaused, setIsPollingPaused] = useState<boolean>(false);
-  const [tileStatus, setTileStatus] = useState<
-    "loading" | "r2-tiles" | "tactical-grid"
-  >("loading");
 
   const initialQueryAppliedRef = useRef(false);
   const activeMap = useMemo(() => getLiveMapById(activeMapId), [activeMapId]);
@@ -250,8 +248,8 @@ export default function LiveMapClient() {
       }
 
       if (categoryFilter !== "all") {
-        const cat = d.jobCategory === "coach" ? "coach" : "truck";
-        if (cat !== categoryFilter) return false;
+        const division = getDriverDivision(d);
+        if (division !== categoryFilter) return false;
       }
 
       return true;
@@ -269,6 +267,7 @@ export default function LiveMapClient() {
 
   const handleSelectMap = useCallback((mapId: string) => {
     setActiveMapId(mapId);
+    setCategoryFilter("all");
     setSelectedDriverId(null);
     setFollowDriverId(null);
   }, []);
@@ -329,7 +328,6 @@ export default function LiveMapClient() {
         flyToPointSignal={flyToPointSignal}
         onSelectDriver={handleSelectFromMap}
         onStopFollow={handleStopFollow}
-        onTileStatusChange={setTileStatus}
       />
 
       <LiveMapControls
@@ -341,7 +339,6 @@ export default function LiveMapClient() {
         showCities={showCities}
         drawerOpen={drawerOpen}
         totalVisibleDrivers={visibleDrivers.length}
-        tileStatus={tileStatus}
         onSelectMap={handleSelectMap}
         onServerFilterChange={setServerFilter}
         onCategoryFilterChange={setCategoryFilter}

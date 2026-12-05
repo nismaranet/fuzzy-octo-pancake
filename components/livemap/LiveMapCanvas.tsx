@@ -12,13 +12,13 @@ import {
 import {
   getExtraSharpZoom,
   getTileMapBounds,
-  latLngToScs,
   lerpAngleDeg,
   normalizeDeg,
   parseTileMapInfo,
   scsToLatLng,
 } from "@/lib/scsMapProjection";
 import {
+  getDriverDivision,
   getServerAccent,
   type LiveDriverPacket,
   type MapCityPoint,
@@ -57,7 +57,6 @@ interface LiveMapCanvasProps {
   flyToPointSignal?: { x: number; z: number; zoom?: number; nonce: number } | null;
   onSelectDriver: (discordId: string | null) => void;
   onStopFollow: () => void;
-  onTileStatusChange?: (status: "loading" | "r2-tiles" | "tactical-grid") => void;
 }
 
 function escapeHtml(raw: string): string {
@@ -74,12 +73,13 @@ function buildDriverMarkerHtml(
   isFollowed: boolean
 ): string {
   const accent = getServerAccent(driver.serverType, driver.isPaused);
-  const isCoach = driver.jobCategory === "coach" || driver.vehicleType === "bus";
-  const isCar = !isCoach && (driver.jobCategory === "car" || driver.vehicleType === "car");
+  const division = getDriverDivision(driver);
+  const isCoach = division === "coach";
+  const isCar = division === "car";
   const speedInt = Math.max(0, Math.round(driver.speed || 0));
   const heading = normalizeDeg(driver.heading || 0);
   const displayName = escapeHtml(driver.driverName || "Driver");
-  const speedText = driver.isPaused ? "PAUSED" : `${speedInt} km/h`;
+  const speedText = driver.isPaused ? "Jeda" : `${speedInt} km/h`;
 
   // Distinct compact vector icon for Truck vs Coach/Bus vs Road Trip Car
   const vehicleIcon = isCoach
@@ -151,7 +151,6 @@ export default function LiveMapCanvas({
   flyToPointSignal,
   onSelectDriver,
   onStopFollow,
-  onTileStatusChange,
 }: LiveMapCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
@@ -165,16 +164,12 @@ export default function LiveMapCanvas({
   const selectedDriverIdRef = useRef<string | null>(selectedDriverId);
   const onStopFollowRef = useRef(onStopFollow);
   const onSelectDriverRef = useRef(onSelectDriver);
-  const onTileStatusChangeRef = useRef(onTileStatusChange);
 
   const [activeTileInfo, setActiveTileInfo] = useState<TileMapInfo>(
     mapDef.defaultTileInfo
   );
   const [tileMode, setTileMode] = useState<"loading" | "r2-tiles" | "tactical-grid">(
     "loading"
-  );
-  const [cursorCoords, setCursorCoords] = useState<{ x: number; z: number } | null>(
-    null
   );
   const [zoomLevel, setZoomLevel] = useState<number>(mapDef.defaultZoom);
 
@@ -189,8 +184,7 @@ export default function LiveMapCanvas({
   useEffect(() => {
     onStopFollowRef.current = onStopFollow;
     onSelectDriverRef.current = onSelectDriver;
-    onTileStatusChangeRef.current = onTileStatusChange;
-  }, [onStopFollow, onSelectDriver, onTileStatusChange]);
+  }, [onStopFollow, onSelectDriver]);
 
   // 1. Initialize Leaflet map & fetch TileMapInfo.json whenever mapDef changes
   useEffect(() => {
@@ -198,7 +192,6 @@ export default function LiveMapCanvas({
 
     let cancelled = false;
     setTileMode("loading");
-    onTileStatusChangeRef.current?.("loading");
 
     // Clean up any existing map instance
     if (mapRef.current) {
@@ -267,7 +260,7 @@ export default function LiveMapCanvas({
       mapRef.current = map;
       setZoomLevel(initialZoom);
 
-      // Always prepare tactical grid layer; display it prominently when R2 tiles aren't available
+      // Always prepare fallback grid layer when map tiles aren't available
       const gridGroup = L.layerGroup().addTo(map);
       gridLayerRef.current = gridGroup;
 
@@ -289,7 +282,6 @@ export default function LiveMapCanvas({
         tileLayer.addTo(map);
         tileLayerRef.current = tileLayer;
         setTileMode("r2-tiles");
-        onTileStatusChangeRef.current?.("r2-tiles");
       } else {
         // Draw subtle tactical dispatch coordinate grid across world bounds
         const stepMeters = 20000;
@@ -336,7 +328,6 @@ export default function LiveMapCanvas({
         }).addTo(gridGroup);
 
         setTileMode("tactical-grid");
-        onTileStatusChangeRef.current?.("tactical-grid");
       }
 
       const cityGroup = L.layerGroup().addTo(map);
@@ -357,15 +348,6 @@ export default function LiveMapCanvas({
 
       map.on("zoomend", () => {
         setZoomLevel(map.getZoom());
-      });
-
-      map.on("mousemove", (ev: L.LeafletMouseEvent) => {
-        const scs = latLngToScs(ev.latlng.lat, ev.latlng.lng, tileInfoRef.current);
-        setCursorCoords({ x: Math.round(scs.x), z: Math.round(scs.z) });
-      });
-
-      map.on("mouseout", () => {
-        setCursorCoords(null);
       });
     };
 
@@ -718,36 +700,6 @@ export default function LiveMapCanvas({
         className="w-full h-full z-0"
         style={{ backgroundColor: mapDef.bgColor }}
       />
-
-      {/* Subtle bottom-right telemetry coordinates & map mode indicator */}
-      <div className="pointer-events-none absolute bottom-3 right-3 z-[400] hidden sm:flex items-center gap-2 rounded-full border border-white/10 bg-zinc-950/80 px-3 py-1.5 text-[11px] font-medium text-zinc-300 backdrop-blur-md shadow-lg">
-        <span
-          className={`h-2 w-2 rounded-full ${
-            tileMode === "r2-tiles"
-              ? "bg-emerald-400"
-              : tileMode === "tactical-grid"
-              ? "bg-sky-400"
-              : "bg-amber-400 animate-pulse"
-          }`}
-        />
-        <span>
-          {tileMode === "r2-tiles"
-            ? `${mapDef.shortName} R2 Tiles`
-            : tileMode === "tactical-grid"
-            ? `${mapDef.shortName} Radar Grid`
-            : "Memuat Peta..."}
-        </span>
-        <span className="text-zinc-600">•</span>
-        <span className="font-mono text-zinc-400">Z{zoomLevel}</span>
-        {cursorCoords && (
-          <>
-            <span className="text-zinc-600">•</span>
-            <span className="font-mono text-zinc-400">
-              X:{cursorCoords.x.toLocaleString("id-ID")} Z:{cursorCoords.z.toLocaleString("id-ID")}
-            </span>
-          </>
-        )}
-      </div>
 
       <style jsx global>{`
         .leaflet-container {

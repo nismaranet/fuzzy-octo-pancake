@@ -8,11 +8,11 @@ import LiveMapClient from "@/components/livemap/LiveMapClient";
 export const metadata: Metadata = {
   title: "Live Map",
   description:
-    "Pantau posisi, rute pengiriman, kecepatan, dan status seluruh driver Nismara Transport secara real-time di Euro Truck Simulator 2 dan American Truck Simulator.",
+    "Pantau posisi, rute pengiriman, dan status driver Nismara Transport di Euro Truck Simulator 2 dan American Truck Simulator.",
   openGraph: {
     title: "Live Map - Nismara Transport",
     description:
-      "Peta radar real-time armada Nismara Transport untuk ETS2 & ATS.",
+      "Peta langsung armada Nismara Transport untuk ETS2 dan ATS.",
   },
 };
 
