@@ -5,6 +5,7 @@ import Link from "next/link";
 import {
   Truck,
   Bus,
+  Car,
   Users,
   Layers,
   CheckCircle2,
@@ -257,6 +258,20 @@ export default function LeaderboardUI({
             >
               <Bus className="w-3.5 h-3.5" />
               Coach / Bus
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                handleFilterChange(selectedCategory, selectedPeriod, "car")
+              }
+              className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
+                selectedDivision === "car"
+                  ? "bg-emerald-500 text-zinc-950 shadow-sm"
+                  : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
+              }`}
+            >
+              <Car className="w-3.5 h-3.5" />
+              Road Trip
             </button>
           </div>
 

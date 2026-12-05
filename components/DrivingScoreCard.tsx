@@ -46,7 +46,7 @@ function getCoachingTip(ds: DrivingScoreData): string {
     {
       name: "Speed Discipline",
       val: ds.breakdown.speed,
-      tip: "Jaga kecepatan dalam batas Real Miles (ETS2 ≤100 km/h, ATS ≤130 km/h, Coaches ≤110 km/h) agar skor kecepatan maksimal.",
+      tip: "Jaga kecepatan dalam batas Real Miles (ETS2 ≤100 km/h, ATS ≤130 km/h, Coaches ≤110 km/h, Road Trip ≤140 km/h) agar skor kecepatan maksimal.",
     },
     {
       name: "Traffic Compliance",

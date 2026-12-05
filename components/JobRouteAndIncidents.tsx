@@ -19,6 +19,7 @@ const JobRouteMap = dynamic(() => import("@/components/JobRouteMap"), {
 export interface JobRouteAndIncidentsProps {
   gameId: string;
   isCoach?: boolean;
+  isRoadTrip?: boolean;
   sourceCity?: string;
   destinationCity?: string;
   routePoints: RouteTuple[];
@@ -31,6 +32,7 @@ export interface JobRouteAndIncidentsProps {
 export default function JobRouteAndIncidents({
   gameId,
   isCoach = false,
+  isRoadTrip = false,
   sourceCity,
   destinationCity,
   routePoints,
@@ -94,6 +96,7 @@ export default function JobRouteAndIncidents({
           <JobRouteMap
             gameId={gameId}
             isCoach={isCoach}
+            isRoadTrip={isRoadTrip}
             sourceCity={sourceCity}
             destinationCity={destinationCity}
             points={routePoints}

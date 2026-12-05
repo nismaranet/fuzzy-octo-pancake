@@ -56,6 +56,7 @@ export interface JobRouteIncident {
 export interface JobRouteMapProps {
   gameId: string;
   isCoach?: boolean;
+  isRoadTrip?: boolean;
   sourceCity?: string;
   destinationCity?: string;
   points: RouteTuple[];
@@ -235,6 +236,7 @@ function buildIncidentPopupHtml(ev: JobRouteIncident, idx: number): string {
 export default function JobRouteMap({
   gameId,
   isCoach = false,
+  isRoadTrip = false,
   sourceCity,
   destinationCity,
   points,
@@ -260,7 +262,7 @@ export default function JobRouteMap({
   );
 
   const isAts = String(gameId) === "2";
-  const realLimit = isCoach ? 110 : isAts ? 130 : 100;
+  const realLimit = isRoadTrip ? 140 : isCoach ? 110 : isAts ? 130 : 100;
   const invalidLimit = 180;
 
   const mapDef = useMemo(() => {

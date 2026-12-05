@@ -3,7 +3,7 @@ export interface LiveDriverJobSummary {
   sourceCity: string | null;
   destinationCity: string | null;
   cargoName: string | null;
-  jobCategory: "truck" | "coach" | string;
+  jobCategory: "truck" | "coach" | "car" | string;
   plannedDistanceKm?: number;
   remainingDistanceKm?: number;
 }
@@ -19,7 +19,7 @@ export interface LiveDriverPacket {
   game: string;
   mapId?: string;
   fleetNumber: string | null;
-  jobCategory: "truck" | "coach" | string;
+  jobCategory: "truck" | "coach" | "car" | string;
   vehicleType: string;
   passengerSatisfaction?: number | null;
   x: number;

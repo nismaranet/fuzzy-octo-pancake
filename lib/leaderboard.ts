@@ -84,7 +84,7 @@ export async function getLeaderboardData(
     ? (rawCategory as LeaderboardCategory)
     : "distance";
 
-  const validDivisions: LeaderboardDivision[] = ["all", "truck", "coach"];
+  const validDivisions: LeaderboardDivision[] = ["all", "truck", "coach", "car"];
   const division: LeaderboardDivision = validDivisions.includes(
     rawDivision as LeaderboardDivision
   )
@@ -97,7 +97,7 @@ export async function getLeaderboardData(
     period = availableMonths[0] || "all";
   }
 
-  const cacheKey = `leaderboard:v6:data:${guildId}:${period}:${division}:${category}`;
+  const cacheKey = `leaderboard:v7:data:${guildId}:${period}:${division}:${category}`;
   let rankedDrivers: any[] = [];
 
   try {
@@ -229,17 +229,34 @@ export async function getLeaderboardData(
 
       const andConditions: Record<string, any>[] = [];
 
+      if (category === "distance") {
+        // Invalid Stats (> 180 km/h / 112 mph) are excluded from Miles Leaderboards
+        andConditions.push({
+          statsType: { $not: /invalid/i },
+        });
+      }
+
       if (division === "coach") {
         andConditions.push({
           $or: [
             { jobCategory: "coach" },
-            { marketType: { $in: ["bus_company_job", "bus_tourist_job"] } },
+            { marketType: { $in: ["bus_company_job", "bus_tourist_job", "Bus Company Job", "Bus Tourist Job", "Bus Quick Job"] } },
+            { statsType: /^coaches/i },
+          ],
+        });
+      } else if (division === "car") {
+        andConditions.push({
+          $or: [
+            { jobCategory: "car" },
+            { marketType: { $in: ["Dispatch Job", "dispatch_job", "Car Quick Job", "car_quick_job"] } },
+            { statsType: /^road trip/i },
           ],
         });
       } else if (division === "truck") {
         andConditions.push({
-          jobCategory: { $ne: "coach" },
-          marketType: { $nin: ["bus_company_job", "bus_tourist_job"] },
+          jobCategory: { $nin: ["coach", "car"] },
+          marketType: { $nin: ["bus_company_job", "bus_tourist_job", "Bus Company Job", "Bus Tourist Job", "Bus Quick Job", "Dispatch Job", "dispatch_job", "Car Quick Job", "car_quick_job"] },
+          statsType: { $not: /^(coaches|road trip)/i },
         });
       }
 

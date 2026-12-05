@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Map, Truck, Bus, Layers } from "lucide-react";
+import { Map, Truck, Bus, Car, Layers } from "lucide-react";
 import JobList from "./jobList";
 import { fetchJobs } from "./actions";
 
@@ -15,10 +15,11 @@ export default async function PublicJobsPage(props: {
   if (searchParams.tab === "ongoing") currentTab = "ongoing";
   if (searchParams.tab === "canceled") currentTab = "canceled";
 
-  // Filter kategori: all | truck | coach
-  let currentCategory: "all" | "truck" | "coach" = "all";
+  // Filter kategori: all | truck | coach | car
+  let currentCategory: "all" | "truck" | "coach" | "car" = "all";
   if (searchParams.category === "truck") currentCategory = "truck";
   if (searchParams.category === "coach") currentCategory = "coach";
+  if (searchParams.category === "car") currentCategory = "car";
 
   const initialJobs = await fetchJobs(currentTab, 0, 12, currentCategory);
 
@@ -43,7 +44,7 @@ export default async function PublicJobsPage(props: {
             Live <span className="text-gradient">Logbook</span>
           </h1>
           <p className="text-gray-400 text-lg">
-            Pantau aktivitas pengiriman truk logistik dan perjalanan bus penumpang Nismara Transport secara langsung.
+            Pantau pengiriman truk, perjalanan bus penumpang, dan Road Trip mobil Nismara Transport secara langsung.
           </p>
         </div>
 
@@ -114,6 +115,16 @@ export default async function PublicJobsPage(props: {
               }`}
             >
               <Bus className="w-3.5 h-3.5" /> Coach / Bus
+            </Link>
+            <Link
+              href={buildUrl(currentTab, "car")}
+              className={`px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 transition-all ${
+                currentCategory === "car"
+                  ? "bg-emerald-500 text-white shadow-lg"
+                  : "text-gray-400 hover:text-foreground"
+              }`}
+            >
+              <Car className="w-3.5 h-3.5" /> Road Trip
             </Link>
           </div>
         </div>

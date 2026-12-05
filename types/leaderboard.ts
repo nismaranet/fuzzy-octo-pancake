@@ -1,5 +1,5 @@
 export type LeaderboardCategory = "distance" | "jobs" | "mass" | "nc";
-export type LeaderboardDivision = "all" | "truck" | "coach";
+export type LeaderboardDivision = "all" | "truck" | "coach" | "car";
 
 export interface LeaderboardDriver {
   rank: number;

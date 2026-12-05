@@ -7,6 +7,7 @@ import DecoratedAvatar from "@/components/profile/DecoratedAvatar";
 import {
   Truck,
   Bus,
+  Car,
   Users,
   MapPin,
   AlertTriangle,
@@ -41,7 +42,7 @@ export default function JobList({
 }: {
   initialJobs: any[];
   tab: "ongoing" | "completed" | "canceled";
-  category?: "all" | "truck" | "coach";
+  category?: "all" | "truck" | "coach" | "car";
 }) {
   const [jobs, setJobs] = useState(initialJobs);
   const [isLoading, setIsLoading] = useState(false);
@@ -161,6 +162,10 @@ export default function JobList({
                           {job.jobCategory === "coach" ? (
                             <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded bg-sky-500/15 text-sky-400 border border-sky-500/30">
                               <Bus className="w-3 h-3" /> Coach
+                            </span>
+                          ) : job.jobCategory === "car" ? (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+                              <Car className="w-3 h-3" /> Road Trip
                             </span>
                           ) : (
                             <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-orange-500/10 text-orange-400/90 border border-orange-500/20">

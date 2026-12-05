@@ -7,7 +7,7 @@ export async function fetchJobs(
   tab: "ongoing" | "completed" | "canceled",
   skip: number,
   limit: number = 12,
-  category: "all" | "truck" | "coach" = "all",
+  category: "all" | "truck" | "coach" | "car" = "all",
 ) {
   const client = await clientPromise;
   const db = client.db();
@@ -31,9 +31,21 @@ export async function fetchJobs(
   }
 
   if (category === "coach") {
-    queryFilter.jobCategory = "coach";
+    queryFilter.$or = [
+      { jobCategory: "coach" },
+      { marketType: { $in: ["bus_company_job", "bus_tourist_job", "Bus Company Job", "Bus Tourist Job", "Bus Quick Job"] } },
+      { statsType: /^coaches/i },
+    ];
+  } else if (category === "car") {
+    queryFilter.$or = [
+      { jobCategory: "car" },
+      { marketType: { $in: ["Dispatch Job", "dispatch_job", "Car Quick Job", "car_quick_job"] } },
+      { statsType: /^road trip/i },
+    ];
   } else if (category === "truck") {
-    queryFilter.jobCategory = { $ne: "coach" };
+    queryFilter.jobCategory = { $nin: ["coach", "car"] };
+    queryFilter.marketType = { $nin: ["bus_company_job", "bus_tourist_job", "Bus Company Job", "Bus Tourist Job", "Bus Quick Job", "Dispatch Job", "dispatch_job", "Car Quick Job", "car_quick_job"] };
+    queryFilter.statsType = { $not: /^(coaches|road trip)/i };
   }
 
   const rawJobs = await db
@@ -123,12 +135,20 @@ export async function fetchJobs(
       String(job.marketType || "").toLowerCase().startsWith("bus") ||
       String(job.statsType || "").toLowerCase().startsWith("coaches");
 
+    const isRoadTripJob =
+      !isCoachJob &&
+      (job.jobCategory === "car" ||
+        ["dispatch job", "dispatch_job", "car quick job", "car_quick_job"].includes(
+          String(job.marketType || "").toLowerCase(),
+        ) ||
+        String(job.statsType || "").toLowerCase().startsWith("road trip"));
+
     return {
       _id: job._id.toString(),
       jobStatus: job.jobStatus,
       jobId: job.jobId,
       game: job.game,
-      jobCategory: isCoachJob ? "coach" : "truck",
+      jobCategory: isCoachJob ? "coach" : isRoadTripJob ? "car" : "truck",
       marketType: job.marketType || "",
       sourceCity: job.sourceCity || "",
       destinationCity: job.destinationCity || "",
