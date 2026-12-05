@@ -167,6 +167,56 @@ const SETTING_ITEMS: Array<{
   { key: "airBrakeOk", label: "Rem Angin" },
 ];
 
+function formatStarScore(val: number): string {
+  const n = Math.max(0, Math.min(5, Number(val || 0)));
+  return n.toFixed(2).replace(/\.?0+$/, "");
+}
+
+function StarRow({ score, sizeClass = "w-3 h-3" }: { score: number; sizeClass?: string }) {
+  const clamped = Math.max(0, Math.min(5, Number(score || 0)));
+  return (
+    <div className="flex items-center gap-0.5">
+      {[1, 2, 3, 4, 5].map((i) => {
+        const fillPct =
+          clamped >= i
+            ? 100
+            : clamped > i - 1
+              ? Math.round((clamped - (i - 1)) * 100)
+              : 0;
+        if (fillPct >= 85) {
+          return (
+            <Star
+              key={i}
+              className={`${sizeClass} fill-amber-400 text-amber-400`}
+            />
+          );
+        }
+        if (fillPct <= 15) {
+          return (
+            <Star
+              key={i}
+              className={`${sizeClass} text-slate-300 dark:text-slate-600`}
+            />
+          );
+        }
+        return (
+          <span key={i} className={`relative inline-block ${sizeClass}`}>
+            <Star
+              className={`${sizeClass} text-slate-300 dark:text-slate-600`}
+            />
+            <span
+              className="absolute inset-0 overflow-hidden"
+              style={{ width: `${fillPct}%` }}
+            >
+              <Star className={`${sizeClass} fill-amber-400 text-amber-400`} />
+            </span>
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
 export default function JobHardcoreCard(props: JobHardcoreCardProps) {
   const {
     isHardcore,
@@ -335,20 +385,9 @@ export default function JobHardcoreCard(props: JobHardcoreCardProps) {
           </span>
           {isHardcore ? (
             <div className="flex items-center gap-2">
-              <div className="flex items-center gap-0.5">
-                {[1, 2, 3, 4, 5].map((star) => (
-                  <Star
-                    key={star}
-                    className={`w-3.5 h-3.5 ${
-                      star <= Math.round(hardcoreRating)
-                        ? "fill-amber-400 text-amber-400"
-                        : "text-slate-300 dark:text-slate-600"
-                    }`}
-                  />
-                ))}
-              </div>
+              <StarRow score={hardcoreRating} sizeClass="w-3.5 h-3.5" />
               <span className="text-xs font-black text-amber-500">
-                {hardcoreRating}/5
+                {formatStarScore(hardcoreRating)}/5
               </span>
             </div>
           ) : (
@@ -403,20 +442,9 @@ export default function JobHardcoreCard(props: JobHardcoreCardProps) {
                     </div>
                     {hasRatingBreakdown && typeof row.stars === "number" && (
                       <div className="flex items-center gap-1.5 shrink-0">
-                        <div className="flex items-center gap-0.5">
-                          {[1, 2, 3, 4, 5].map((i) => (
-                            <Star
-                              key={i}
-                              className={`w-3 h-3 ${
-                                i <= (row.stars || 0)
-                                  ? "text-amber-400 fill-amber-400"
-                                  : "text-slate-300 dark:text-slate-600"
-                              }`}
-                            />
-                          ))}
-                        </div>
-                        <span className="text-[11px] font-black text-foreground w-7 text-right">
-                          {row.stars}/5
+                        <StarRow score={row.stars} sizeClass="w-3 h-3" />
+                        <span className="text-[11px] font-black text-foreground min-w-[2.4rem] text-right">
+                          {formatStarScore(row.stars)}/5
                         </span>
                       </div>
                     )}
