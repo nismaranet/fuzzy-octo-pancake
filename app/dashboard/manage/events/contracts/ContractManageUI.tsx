@@ -94,6 +94,10 @@ export default function ContractManageUI({
     targetCities: [] as string[],
     coachMarketFilter: "all" as "all" | "company" | "tourist",
     minPassengers: 0,
+    dsBonusEnabled: true,
+    gradeABonusPct: "10",
+    gradeSBonusPct: "20",
+    requireRealMiles: true,
     imageUrl: "",
     gameId: "1",
     endAt: "",
@@ -109,6 +113,10 @@ export default function ContractManageUI({
       targetCities: [],
       coachMarketFilter: "all",
       minPassengers: 0,
+      dsBonusEnabled: true,
+      gradeABonusPct: "10",
+      gradeSBonusPct: "20",
+      requireRealMiles: true,
       imageUrl: "",
       gameId: "1",
       endAt: getInitialEndDate(),
@@ -306,6 +314,12 @@ export default function ContractManageUI({
 
       await createContractAction({
         ...formData,
+        drivingScoreBonus: {
+          enabled: formData.dsBonusEnabled,
+          gradeABonus: Math.max(0, Number(formData.gradeABonusPct || 0)) / 100,
+          gradeSBonus: Math.max(0, Number(formData.gradeSBonusPct || 0)) / 100,
+          requireRealMiles: formData.requireRealMiles,
+        },
         imageUrl: finalImageUrl,
         setBy: manager?.discordId || (session?.user as any)?.discordId,
         guildId: process.env.DISCORD_GUILD_ID || "863959415702028318",
@@ -321,6 +335,10 @@ export default function ContractManageUI({
         targetCities: [],
         coachMarketFilter: "all",
         minPassengers: 0,
+        dsBonusEnabled: true,
+        gradeABonusPct: "10",
+        gradeSBonusPct: "20",
+        requireRealMiles: true,
         imageUrl: "",
         gameId: "1",
         endAt: getInitialEndDate(),
@@ -1285,6 +1303,92 @@ export default function ContractManageUI({
                   onChange={(e) => setFormData({ ...formData, endAt: e.target.value })}
                   className="w-full bg-black/20 border border-white/10 rounded-2xl p-3.5 text-foreground text-sm outline-none focus:border-accent-lilac transition-all [color-scheme:dark]"
                 />
+              </div>
+
+              {/* Bonus Driving Score (Grade A & S) */}
+              <div className="p-4 rounded-2xl bg-black/20 border border-white/10 space-y-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                      <ShieldCheck size={14} className="text-emerald-400" /> Bonus Driving Score (Grade A & S)
+                    </span>
+                    <span className="text-[11px] text-muted-foreground block mt-0.5">
+                      Tambahan bonus di atas 2x Base NC untuk driver Driving Score Aktif.
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label="Aktifkan Bonus Driving Score"
+                    onClick={() =>
+                      setFormData((prev) => ({ ...prev, dsBonusEnabled: !prev.dsBonusEnabled }))
+                    }
+                    className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
+                      formData.dsBonusEnabled ? "bg-emerald-500" : "bg-muted"
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                        formData.dsBonusEnabled ? "translate-x-6" : "translate-x-1"
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                {formData.dsBonusEnabled && (
+                  <div className="space-y-3 pt-2 border-t border-white/10">
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-bold text-muted-foreground">
+                          Extra Grade A (%)
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          max="100"
+                          step="5"
+                          value={formData.gradeABonusPct}
+                          onChange={(e) =>
+                            setFormData((prev) => ({ ...prev, gradeABonusPct: e.target.value }))
+                          }
+                          className="w-full px-3 py-2 rounded-xl bg-black/30 border border-white/10 focus:border-emerald-500 text-foreground font-mono text-sm outline-none"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-bold text-muted-foreground">
+                          Extra Grade S (%)
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          max="150"
+                          step="5"
+                          value={formData.gradeSBonusPct}
+                          onChange={(e) =>
+                            setFormData((prev) => ({ ...prev, gradeSBonusPct: e.target.value }))
+                          }
+                          className="w-full px-3 py-2 rounded-xl bg-black/30 border border-white/10 focus:border-emerald-500 text-foreground font-mono text-sm outline-none"
+                        />
+                      </div>
+                    </div>
+
+                    <label className="flex items-center justify-between gap-3 cursor-pointer pt-1">
+                      <span className="text-[11px] text-muted-foreground">
+                        Wajib Real Miles (Race Miles tetap dapat 2x Base NC, bonus Grade A/S tidak aktif)
+                      </span>
+                      <input
+                        type="checkbox"
+                        checked={formData.requireRealMiles}
+                        onChange={(e) =>
+                          setFormData((prev) => ({
+                            ...prev,
+                            requireRealMiles: e.target.checked,
+                          }))
+                        }
+                        className="w-4 h-4 accent-emerald-500 rounded shrink-0"
+                      />
+                    </label>
+                  </div>
+                )}
               </div>
 
               {/* Scheduled Contract Toggle */}

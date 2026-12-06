@@ -56,6 +56,7 @@ export async function createContractAction(formData: any) {
     targetCities: rawCities,
     coachMarketFilter: rawFilter,
     minPassengers: rawMinPax,
+    drivingScoreBonus: rawDsBonus,
     imageUrl,
     gameId,
     endAt,
@@ -64,6 +65,17 @@ export async function createContractAction(formData: any) {
     isScheduled,
     startDate,
   } = formData;
+
+  const drivingScoreBonus = {
+    enabled:
+      rawDsBonus?.enabled !== undefined ? Boolean(rawDsBonus.enabled) : true,
+    gradeABonus: Math.max(0, Number(rawDsBonus?.gradeABonus ?? 0.1)),
+    gradeSBonus: Math.max(0, Number(rawDsBonus?.gradeSBonus ?? 0.2)),
+    requireRealMiles:
+      rawDsBonus?.requireRealMiles !== undefined
+        ? Boolean(rawDsBonus.requireRealMiles)
+        : true,
+  };
 
   const contractCategory: ContractCategory = rawCategory === "coach" ? "coach" : "truck";
   const isCoach = contractCategory === "coach";
@@ -106,6 +118,7 @@ export async function createContractAction(formData: any) {
       targetCities,
       coachMarketFilter,
       minPassengers,
+      drivingScoreBonus,
       imageUrl,
       gameId: String(gameId), // "1" untuk ETS2, "2" untuk ATS
       completedContracts: 0,
@@ -202,6 +215,14 @@ export async function createContractAction(formData: any) {
               inline: true,
             });
           }
+        }
+
+        if (drivingScoreBonus.enabled) {
+          embedFields.push({
+            name: "Bonus Driving Score",
+            value: `Grade A +${Math.round(drivingScoreBonus.gradeABonus * 100)}% • Grade S +${Math.round(drivingScoreBonus.gradeSBonus * 100)}%${drivingScoreBonus.requireRealMiles ? " (Wajib Real Miles)" : ""}`,
+            inline: false,
+          });
         }
 
         await fetch(
@@ -364,6 +385,27 @@ export async function updateContractAction(
     const isCurrentlyActive = !isSched || startDt <= now;
     const isTrulyScheduled = isSched && startDt > now;
 
+    const dsBonusEnabled =
+      rawData.dsBonusEnabled !== undefined
+        ? String(rawData.dsBonusEnabled) === "true"
+        : existingContract?.drivingScoreBonus?.enabled !== undefined
+          ? Boolean(existingContract.drivingScoreBonus.enabled)
+          : true;
+    const gradeABonus =
+      rawData.gradeABonusPct !== undefined
+        ? Math.max(0, Number(rawData.gradeABonusPct || 0)) / 100
+        : Number(existingContract?.drivingScoreBonus?.gradeABonus ?? 0.1);
+    const gradeSBonus =
+      rawData.gradeSBonusPct !== undefined
+        ? Math.max(0, Number(rawData.gradeSBonusPct || 0)) / 100
+        : Number(existingContract?.drivingScoreBonus?.gradeSBonus ?? 0.2);
+    const requireRealMiles =
+      rawData.requireRealMiles !== undefined
+        ? String(rawData.requireRealMiles) === "true"
+        : existingContract?.drivingScoreBonus?.requireRealMiles !== undefined
+          ? Boolean(existingContract.drivingScoreBonus.requireRealMiles)
+          : true;
+
     await db.collection("contracts").updateOne(
       { _id: new ObjectId(contractId) },
       {
@@ -374,6 +416,12 @@ export async function updateContractAction(
           targetCities,
           coachMarketFilter,
           minPassengers,
+          drivingScoreBonus: {
+            enabled: dsBonusEnabled,
+            gradeABonus,
+            gradeSBonus,
+            requireRealMiles,
+          },
           imageUrl: rawData.imageUrl || null,
           gameId: String(rawData.gameId),
           isActive: isCurrentlyActive,

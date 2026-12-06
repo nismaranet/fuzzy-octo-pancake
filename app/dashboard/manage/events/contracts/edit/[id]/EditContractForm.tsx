@@ -27,6 +27,20 @@ export default function EditContractForm({ contract }: { contract: any }) {
         : "all"
     ) as "all" | "company" | "tourist",
     minPassengers: Number(contract.minPassengers || 0),
+    dsBonusEnabled:
+      contract.drivingScoreBonus?.enabled !== undefined
+        ? Boolean(contract.drivingScoreBonus.enabled)
+        : true,
+    gradeABonusPct: String(
+      Math.round(Number(contract.drivingScoreBonus?.gradeABonus ?? 0.1) * 100)
+    ),
+    gradeSBonusPct: String(
+      Math.round(Number(contract.drivingScoreBonus?.gradeSBonus ?? 0.2) * 100)
+    ),
+    requireRealMiles:
+      contract.drivingScoreBonus?.requireRealMiles !== undefined
+        ? Boolean(contract.drivingScoreBonus.requireRealMiles)
+        : true,
     imageUrl: contract.imageUrl || "",
     gameId: contract.gameId || "1",
     endAt: initialDate,
@@ -54,6 +68,10 @@ export default function EditContractForm({ contract }: { contract: any }) {
             data.set("targetCities", JSON.stringify(formData.targetCities));
             data.set("coachMarketFilter", formData.coachMarketFilter);
             data.set("minPassengers", String(formData.minPassengers));
+            data.set("dsBonusEnabled", String(formData.dsBonusEnabled));
+            data.set("gradeABonusPct", String(formData.gradeABonusPct));
+            data.set("gradeSBonusPct", String(formData.gradeSBonusPct));
+            data.set("requireRealMiles", String(formData.requireRealMiles));
             await updateContractAction(contract._id, data);
           } catch (err: any) {
             await showAlert(err.message || "Gagal memperbarui data kontrak.");
@@ -240,6 +258,84 @@ export default function EditContractForm({ contract }: { contract: any }) {
                 </div>
               </div>
             </>
+          )}
+        </div>
+
+        {/* Bonus Driving Score (Grade A & S) */}
+        <div className="space-y-4 bg-muted/30 p-5 rounded-2xl border border-border">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <p className="text-sm font-medium text-foreground">
+                Bonus Driving Score (Grade A &amp; S)
+              </p>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Tambahan bonus di atas 2x Base NC untuk driver berstatus Driving Score Aktif.
+              </p>
+            </div>
+            <input
+              type="checkbox"
+              checked={formData.dsBonusEnabled}
+              onChange={(e) =>
+                setFormData({ ...formData, dsBonusEnabled: e.target.checked })
+              }
+              className="w-5 h-5 accent-primary rounded-md cursor-pointer"
+            />
+          </div>
+
+          {formData.dsBonusEnabled && (
+            <div className="space-y-3 pt-3 border-t border-border">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-foreground block">
+                    Extra Grade A (%)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    step={5}
+                    value={formData.gradeABonusPct}
+                    onChange={(e) =>
+                      setFormData({ ...formData, gradeABonusPct: e.target.value })
+                    }
+                    className="w-full min-h-[42px] bg-background border border-input rounded-xl px-3.5 py-2 text-foreground text-sm font-mono tabular-nums outline-none focus:ring-2 focus:ring-ring"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-foreground block">
+                    Extra Grade S (%)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={150}
+                    step={5}
+                    value={formData.gradeSBonusPct}
+                    onChange={(e) =>
+                      setFormData({ ...formData, gradeSBonusPct: e.target.value })
+                    }
+                    className="w-full min-h-[42px] bg-background border border-input rounded-xl px-3.5 py-2 text-foreground text-sm font-mono tabular-nums outline-none focus:ring-2 focus:ring-ring"
+                  />
+                </div>
+              </div>
+
+              <label className="flex items-center gap-3 cursor-pointer pt-1">
+                <input
+                  type="checkbox"
+                  checked={formData.requireRealMiles}
+                  onChange={(e) =>
+                    setFormData({
+                      ...formData,
+                      requireRealMiles: e.target.checked,
+                    })
+                  }
+                  className="w-4 h-4 accent-primary rounded"
+                />
+                <span className="text-xs text-muted-foreground">
+                  Wajib Real Miles (pengiriman Race Miles tetap dapat 2x Base NC, tetapi bonus Grade A/S tidak berlaku)
+                </span>
+              </label>
+            </div>
           )}
         </div>
 

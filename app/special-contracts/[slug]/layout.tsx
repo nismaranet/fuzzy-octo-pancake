@@ -38,27 +38,36 @@ export async function generateMetadata(
 
   // Pengolahan data untuk Meta
   const contractName = contract?.contractName || slug;
-  const contractCompany = contract?.companyName || "Unknown Company";
+  const isCoachContract = contract?.contractCategory === "coach";
+  const targetCities = Array.isArray(contract?.targetCities)
+    ? contract.targetCities.filter(Boolean)
+    : [];
+  const targetText = isCoachContract
+    ? `kota target ${targetCities.join(", ") || contract?.companyName || "Coaches"}`
+    : `perusahaan ${contract?.companyName || "target kontrak"}`;
   const gameName = getGameName(contract?.gameId);
 
-  // Menggunakan domain asset terbaru sesuai konfigurasi R2 kamu
   const contractImage =
     contract?.imageUrl || "https://images.nismara.my.id/227300_188.jpg";
 
   const title = `${contractName} - ${gameName}`;
+  const description = `Detail Special Contract ${contractName} Nismara Transport di ${gameName} dengan ${targetText}. Lihat jadwal, aturan, dan papan kontributor.`;
 
   return {
     title,
-    description: `Detail Special Contract ${contractName} Nismara Transport. Tersedia untuk ${gameName} dengan tujuan perusahaan ${contractCompany}.`,
+    description,
     openGraph: {
       title,
-      description: `Ambil muatan Special Contract ${contractName} di ${gameName}. Join Nismara Transport sekarang!`,
+      description,
+      url: `https://transport.nismara.web.id/special-contracts/${slug}`,
+      siteName: "Nismara Transport",
+      locale: "id_ID",
       images: [
         {
           url: contractImage,
           width: 1200,
           height: 630,
-          alt: `Contract ${contractName}`,
+          alt: `Special Contract ${contractName}`,
         },
       ],
       type: "article",
@@ -66,6 +75,7 @@ export async function generateMetadata(
     twitter: {
       card: "summary_large_image",
       title,
+      description,
       images: [contractImage],
     },
     robots: {
