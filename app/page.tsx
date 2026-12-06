@@ -2,6 +2,7 @@
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "./api/auth/[...nextauth]/route";
 import clientPromise from "@/lib/mongodb";
+import { getActiveDriversCount } from "@/lib/activeDrivers";
 import HeroSlider from "@/components/HeroSlider";
 import HeroAnniversary from "@/components/HeroAnniversary";
 import { ScrollReveal } from "@/components/ScrollReveal";
@@ -60,7 +61,7 @@ export default async function Home() {
 
   const client = await clientPromise;
   const db = client.db();
-  const guildId = process.env.DISCORD_GUILD_ID;
+  const guildId = process.env.DISCORD_GUILD_ID || "863959415702028318";
   const now = new Date();
   const NISMARA_COMPANY_ID = process.env.TRUCKY_COMPANY_ID || "35643";
 
@@ -78,8 +79,8 @@ export default async function Home() {
     top3Drivers,
     heroSlides,
   ] = await Promise.all([
-    // All-time Stats
-    db.collection("driverlinks").countDocuments({ guildId }),
+    // All-time Stats (Single Source of Truth: driver aktif non-Hold)
+    getActiveDriversCount(db, guildId),
     (async () => {
       const cacheKey = "homepage:telemetry_breakdown_v1";
       const cached = await redis.get(cacheKey).catch(() => null);

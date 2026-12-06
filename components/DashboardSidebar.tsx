@@ -44,6 +44,7 @@ import {
   X,
   HelpCircle,
   Wallet,
+  Clock,
 } from "lucide-react";
 
 type LucideIcon = typeof LayoutDashboard;
@@ -208,6 +209,11 @@ export default function DashboardSidebar({
                 exact: true,
               },
               { name: "User List", href: "/dashboard/manage/data/users", icon: Users },
+              {
+                name: "Account Hold (90 Hari)",
+                href: "/dashboard/manage/account-holds",
+                icon: Clock,
+              },
               { name: "Manage Intern", href: "/dashboard/manage/data/intern", icon: User2 },
               { name: "Manage HaulMP", href: "/dashboard/manage/data/haulmp", icon: Truck },
               { name: "Manage NC", href: "/dashboard/manage/data/nc-data", icon: Coins },

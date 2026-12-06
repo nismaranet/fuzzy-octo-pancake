@@ -1,4 +1,5 @@
 import clientPromise from "@/lib/mongodb";
+import { getActiveDriversCount } from "@/lib/activeDrivers";
 import {
   Users,
   Truck,
@@ -52,6 +53,7 @@ export default async function ManageOverview() {
   // Fetch Data Secara Paralel dengan Query Presisi
   const [
     totalDriverLinks,
+    activeDriversCount,
     totalCurrencyRecords,
     totalPointsRecords,
     ongoingContractsCount,
@@ -63,6 +65,7 @@ export default async function ManageOverview() {
     driversOnLeaveCount,
     nismaraPlusCount,
     internCount,
+    heldAccountsCount,
     openTicketsCount,
     totalCirculation,
     totalPenaltyPoints,
@@ -72,6 +75,7 @@ export default async function ManageOverview() {
     membersMap,
   ] = await Promise.all([
     db.collection("driverlinks").countDocuments({ guildId }),
+    getActiveDriversCount(db, guildId),
     db.collection("currencies").countDocuments({ guildId }),
     db.collection("points").countDocuments({ guildId }),
     db.collection("contracts").countDocuments({ guildId, isActive: true }),
@@ -94,6 +98,7 @@ export default async function ManageOverview() {
     db.collection("users").countDocuments({ isOnLeave: true }),
     db.collection("users").countDocuments({ "nismaraplus.status": true }),
     db.collection("users").countDocuments({ role: "intern" }),
+    db.collection("users").countDocuments({ "accountHold.status": true }),
     db
       .collection("tickets")
       .countDocuments({ status: { $in: ["OPEN", "PENDING", "IN_PROGRESS"] } }),
@@ -404,10 +409,10 @@ export default async function ManageOverview() {
           </div>
           <div>
             <div className="text-2xl md:text-3xl font-black text-foreground tabular-nums">
-              {totalDriverLinks}
+              {activeDriversCount}
             </div>
             <p className="text-[10px] text-primary font-bold mt-1">
-              Driver Resmi Terhubung
+              Driver Aktif{heldAccountsCount > 0 ? ` • ${heldAccountsCount} Hold` : ""}
             </p>
           </div>
         </Link>
@@ -686,6 +691,11 @@ export default async function ManageOverview() {
                   name: "Driver Directory",
                   href: "/dashboard/manage/data/users",
                   desc: "Audit data seluruh pengemudi",
+                },
+                {
+                  name: `Account Hold 90 Hari${heldAccountsCount > 0 ? ` (${heldAccountsCount})` : ""}`,
+                  href: "/dashboard/manage/account-holds",
+                  desc: "Pantau akun ditahan, pulihkan driver & cek audit pemulihan",
                 },
                 {
                   name: "Intern Monitor",

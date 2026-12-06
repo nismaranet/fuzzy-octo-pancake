@@ -1,6 +1,7 @@
 import clientPromise from "@/lib/mongodb";
 import { getUserAggregatedStats } from "@/lib/userStats";
 import { jsonNoCache } from "@/lib/antiCache";
+import { findPastMemberMatches } from "@/lib/pastMembers";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -23,10 +24,31 @@ export async function GET(
     const db = client.db();
     const guildId = process.env.DISCORD_GUILD_ID;
 
+    const url = new URL(request.url);
+    const queryTruckyId = url.searchParams.get("truckyId");
+    const querySteamId = url.searchParams.get("steamId");
+    const queryTmpId = url.searchParams.get("truckersmpId");
+
     // 1. Ambil data user berdasarkan discordId
     const user = await db.collection("users").findOne({ discordId });
     if (!user) {
-      return jsonNoCache({ error: "User not found" }, { status: 404 });
+      const pastMemberMatches = await findPastMemberMatches({
+        discordId,
+        truckyId: queryTruckyId,
+        steamId: querySteamId,
+        truckersmpId: queryTmpId,
+        dbOverride: db,
+      });
+
+      if (pastMemberMatches.length > 0) {
+        return jsonNoCache({
+          user: null,
+          isPastMember: true,
+          pastMemberMatches,
+        });
+      }
+
+      return jsonNoCache({ error: "User not found", pastMemberMatches: [] }, { status: 404 });
     }
 
     // 2. Buat query yang menyertakan userId milik si target user
@@ -113,6 +135,14 @@ export async function GET(
         }
       : null;
 
+    const pastMemberMatches = await findPastMemberMatches({
+      discordId: user.discordId,
+      truckyId: queryTruckyId || (user.truckyId ? String(user.truckyId) : null),
+      steamId: querySteamId || (user.steamId ? String(user.steamId) : null),
+      truckersmpId: queryTmpId || (user.truckersmpId ? String(user.truckersmpId) : null),
+      dbOverride: db,
+    });
+
     return jsonNoCache({
       user,
       userStats,
@@ -122,6 +152,8 @@ export async function GET(
       leaveHistory,
       memberData,
       driverLink,
+      isPastMember: pastMemberMatches.length > 0,
+      pastMemberMatches,
     });
   } catch (error) {
     console.error("Error fetching user detail API:", error);

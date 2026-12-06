@@ -471,6 +471,7 @@ export async function GET(request: Request) {
           to: String(user.email),
           name: String(user.name || "Driver"),
           purgeScheduledAt: new Date(user.accountHold.purgeScheduledAt),
+          reason: user.accountHold?.reason || null,
         });
         if (mailRes.success) {
           accountHoldReminders++;
@@ -498,6 +499,8 @@ export async function GET(request: Request) {
               method: "DELETE",
               headers: {
                 Authorization: `Bearer ${botSecret}`,
+                "x-purge-reason": "HOLD_EXPIRED_PURGE",
+                "x-purge-actor-name": "Cron Otomatis (Hold 90 Hari)",
               },
             }
           );

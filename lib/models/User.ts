@@ -70,6 +70,14 @@ const userSchema = new mongoose.Schema(
       notified7d: { type: Boolean, default: false },
       notifiedEmailAt: { type: Date, default: null },
       restoredAt: { type: Date, default: null },
+      restoredByDiscordId: { type: String, default: null },
+      restoredByName: { type: String, default: null },
+      restoredMethod: {
+        type: String,
+        enum: ["MANUAL_MANAGER", "AUTO_TRUCKY_WEBHOOK", "API_BOT", null],
+        default: null,
+      },
+      restoreNote: { type: String, default: null },
     },
 
     drivingScore: {

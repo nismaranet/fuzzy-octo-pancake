@@ -295,7 +295,7 @@ async function handleMemberRoleAssigned(db: Db, payload: any) {
     await sendPersonalNotification(
       discordId,
       "Pembaruan Pangkat Trucky 🏅",
-      `Status keanggotaan Anda di Trucky VTC telah diperbarui (${parts.join(" • ")}).`,
+      `Status keanggotaan Anda di Nismara Transport telah diperbarui (${parts.join(" • ")}).`,
       "success",
       "/dashboard"
     );
@@ -431,6 +431,9 @@ async function handleMemberLeftOrKicked(db: Db, eventType: string, payload: any)
     discordId,
     reason,
     kickFromTrucky: false,
+    actorDiscordId: "SYSTEM",
+    actorName: "Sistem Otomatis (Trucky Webhook)",
+    method: "TRUCKY_WEBHOOK",
   });
 
   // Jika sudah dalam status hold (misal baru saja dipicu keluar Discord / event member_kicked sebelumnya), skip notifikasi duplikat
@@ -458,10 +461,10 @@ async function handleMemberLeftOrKicked(db: Db, eventType: string, payload: any)
 
     await sendDiscordMessage(guildSettings.channelLog, "", [
       {
-        title: `⏳ Account Hold 90 Hari via Trucky Webhook (${actionLabel})`,
-        description: `Driver <@${discordId}> (**${displayName}**, Trucky ID: \`${truckyId ?? "-"}\`) terdeteksi **${actionLabel}** dari Trucky VTC.\n\nData akun **ditahan & dibekukan selama 90 hari** hingga **${deadlineText}** sebelum di-purge otomatis. Role Driver/Intern telah dicabut.\n• **Email Pemberitahuan (Resend):** ${holdResult.emailSent ? "✅ Terkirim" : "⚠️ Tidak terkirim / tidak ada email"}`,
+        title: `⏳ Account Hold 90 Hari (${actionLabel})`,
+        description: `Driver <@${discordId}> (**${displayName}**, Trucky ID: \`${truckyId ?? "-"}\`) tercatat **${actionLabel}** dari daftar driver Nismara Transport di Trucky.\n\nData akun ditahan selama 90 hari hingga **${deadlineText}** sebelum dihapus otomatis. Role Driver/Intern sudah dilepas.\n• **Email Pemberitahuan:** ${holdResult.emailSent ? "✅ Terkirim" : "⚠️ Tidak terkirim / tidak ada email"}`,
         color: 0xf59e0b,
-        footer: { text: "Nismara Transport • 90-Day Retention System" },
+        footer: { text: "Nismara Transport • Retensi Data 90 Hari" },
         timestamp: new Date().toISOString(),
       },
     ]);
@@ -516,13 +519,14 @@ async function handleUserJoinedCompany(db: Db, payload: any) {
     }
   }
 
-  const restoreRes = await restoreUserFromHold({ discordId });
-
-  // Berikan kembali role Intern/Driver sesuai konfigurasi
-  const webConfig = await getWebConfig();
-  if (restoreRes.success && webConfig.discordRoles.driverRoleId) {
-    await assignDiscordRole(discordId, webConfig.discordRoles.driverRoleId);
-  }
+  const restoreRes = await restoreUserFromHold({
+    discordId,
+    restoredByDiscordId: "SYSTEM",
+    restoredByName: "Sistem Otomatis (Trucky Webhook)",
+    restoredMethod: "AUTO_TRUCKY_WEBHOOK",
+    assignDiscordRole: true,
+    sendDiscordChannelLog: false,
+  });
 
   const guildSettings = await db.collection("guildsettings").findOne({ guildId: GUILD_ID });
   if (guildSettings?.channelLog && restoreRes.success) {
@@ -610,7 +614,7 @@ async function handleJobDeleted(db: Db, payload: any) {
     discordId: targetDiscordId || `trucky:${flaggedJob.truckyId || ids.truckyId || "unknown"}`,
     action: "TRUCKY_JOB_DELETED",
     amount: Math.max(0, Math.round(ncAwarded)),
-    details: `Job #${rawJobId} (${distanceKm} km, status awal: ${flaggedJob.jobStatus || "UNKNOWN"}, NC: ${ncAwarded} NC) dihapus di Trucky VTC Hub. Status di jobhistories telah ditandai DELETED; mohon audit koreksi NC/XP bila diperlukan.`,
+    details: `Job #${rawJobId} (${distanceKm} km, status awal: ${flaggedJob.jobStatus || "UNKNOWN"}, NC: ${ncAwarded} NC) dihapus di Trucky. Status di riwayat pengiriman sudah ditandai DELETED; silakan cek koreksi NC/XP bila diperlukan.`,
     isResolved: false,
     createdAt: new Date(),
   });
@@ -711,7 +715,7 @@ async function handleAchievementEarned(db: Db, eventType: string, payload: any) 
   await sendPersonalNotification(
     discordId,
     "Achievement Baru Diraih! 🏆",
-    `Selamat! Anda baru saja meraih pencapaian **${targetAchievement.name}** di Trucky VTC.`,
+    `Selamat! Anda baru saja meraih pencapaian **${targetAchievement.name}** di Nismara Transport.`,
     "success",
     "/achievements"
   );
@@ -844,12 +848,12 @@ export async function POST(req: Request) {
         const mention = managerId ? `<@${managerId}>` : "Tim HR";
         await sendDiscordMessage(
           discordChannelId,
-          `🔔 <@${discordId}> Pendaftaran Anda sedang divalidasi oleh sistem. ${mention}, mohon cek Trucky VTC!`,
+          `🔔 <@${discordId}> Pendaftaran Anda sedang dicek. ${mention}, silakan tinjau lamaran di dashboard Trucky.`,
           [
             {
-              title: "📥 Lamaran Diterima di Trucky",
+              title: "📥 Lamaran Masuk di Trucky",
               description:
-                "Pendaftar baru saja melakukan *apply* langsung ke VTC Trucky!\nMohon segera periksa dan ambil keputusan (Terima/Tolak) di Dashboard Trucky VTC.",
+                "Pendaftar baru saja mengirim lamaran untuk bergabung dengan Nismara Transport di Trucky.\nSilakan periksa dan proses (Terima/Tolak) melalui Dashboard Trucky.",
               color: 3447003,
               footer: { text: "Sistem Pendaftaran Nismara Transport" },
               timestamp: new Date().toISOString(),

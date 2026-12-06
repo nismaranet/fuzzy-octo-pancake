@@ -122,52 +122,102 @@ async function sendResendEmail(params: {
   }
 }
 
+export type HoldEmailReason = "LEFT_DISCORD" | "LEFT_TRUCKY" | "KICKED_TRUCKY";
+
 export async function sendAccountHoldEmail(params: {
   to: string;
   name: string;
-  reason: "LEFT_DISCORD" | "LEFT_TRUCKY" | "KICKED_TRUCKY";
+  reason: HoldEmailReason;
   purgeScheduledAt: Date;
 }) {
-  const reasonText =
-    params.reason === "LEFT_DISCORD"
-      ? "Anda terdeteksi telah keluar dari server Discord resmi Nismara Transport (sesuai peraturan VTC, seluruh anggota wajib berada di server Discord selama aktif terdaftar, sehingga keanggotaan Trucky Anda juga telah dilepas)."
-      : params.reason === "KICKED_TRUCKY"
-        ? "Keanggotaan Anda di Trucky VTC Nismara Transport telah berakhir (dikeluarkan dari perusahaan)."
-        : "Anda terdeteksi telah keluar dari Trucky VTC Nismara Transport.";
-
   const formattedDeadline = formatWIBDate(params.purgeScheduledAt);
+  const safeName = escapeHtml(params.name || "Driver");
+
+  // Skema 2: Keluar dari Server Discord Nismara Transport
+  if (params.reason === "LEFT_DISCORD") {
+    const html = renderEmailShell(
+      "Status driver Anda di Nismara Transport dilepas",
+      "#ea580c",
+      "Keluar Discord • Hold 90 Hari",
+      `
+        <p style="margin:0 0 16px 0;">Halo <strong>${safeName}</strong>,</p>
+        <p style="margin:0 0 16px 0;">
+          Kami mencatat Anda keluar dari server Discord Nismara Transport. Karena setiap driver wajib bergabung di server Discord selama aktif, status driver Anda di website dan keanggotaan Anda di Nismara Transport kami lepas secara otomatis.
+        </p>
+        <div style="background-color:#0f172a;border-left:4px solid #f97316;border-radius:8px;padding:16px 18px;margin:20px 0;">
+          <p style="margin:0 0 8px 0;color:#fb923c;font-weight:700;">Data akun disimpan selama 90 hari</p>
+          <p style="margin:0;font-size:14px;color:#cbd5e1;">
+            Saldo Nismara Coin, Level, XP, armada, garasi, dan riwayat perjalanan Anda masih kami simpan hingga:<br/>
+            <strong style="color:#ffffff;">${escapeHtml(formattedDeadline)}</strong>
+          </p>
+        </div>
+        <p style="margin:0 0 10px 0;font-weight:700;color:#ffffff;">Jika ingin aktif kembali:</p>
+        <ol style="margin:0 0 18px 0;padding-left:20px;color:#cbd5e1;font-size:14px;">
+          <li style="margin-bottom:6px;">Masuk kembali ke server Discord Nismara Transport terlebih dahulu.</li>
+          <li>Daftar ulang lewat halaman Nismara Transport di Trucky atau kabari pengurus di Discord sebelum batas waktu di atas agar data lama Anda dipulihkan.</li>
+        </ol>
+        <p style="margin:24px 0;">
+          <a href="${DISCORD_INVITE_URL}" style="display:inline-block;padding:12px 20px;background-color:#5865F2;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600;margin-right:10px;margin-bottom:8px;">Gabung Kembali ke Discord</a>
+          <a href="${TRUCKY_VTC_URL}" style="display:inline-block;padding:12px 20px;background-color:#334155;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600;margin-bottom:8px;">Daftar Ulang di Trucky</a>
+        </p>
+        <p style="margin:0;font-size:13px;color:#94a3b8;">
+          Jika lewat 90 hari Anda belum kembali bergabung, seluruh data akun akan terhapus permanen dari sistem kami.
+        </p>
+      `,
+    );
+
+    return sendResendEmail({
+      to: params.to,
+      subject:
+        "[Nismara Transport] Status driver dilepas karena keluar dari server Discord",
+      html,
+    });
+  }
+
+  // Skema 1: Dikeluarkan (KICKED_TRUCKY, mis. evaluasi keaktifan) atau keluar sendiri (LEFT_TRUCKY)
+  const isKicked = params.reason === "KICKED_TRUCKY";
+  const headline = isKicked
+    ? "Keanggotaan driver Anda di Nismara Transport berakhir"
+    : "Anda keluar dari daftar driver Nismara Transport";
+  const badgeText = isKicked
+    ? "Evaluasi Keanggotaan • Hold 90 Hari"
+    : "Keanggotaan Nonaktif • Hold 90 Hari";
+  const openingText = isKicked
+    ? "Kami melepas status driver Anda di Nismara Transport setelah evaluasi keanggotaan. Akses driver di website kami bekukan sementara dan role driver di Discord juga kami lepas."
+    : "Kami mencatat Anda telah keluar dari daftar driver Nismara Transport di Trucky. Akses driver di website kami bekukan sementara dan role driver di Discord juga kami lepas.";
 
   const html = renderEmailShell(
-    "Data Akun Anda Ditahan Selama 90 Hari",
+    headline,
     "#d97706",
-    "Status Keanggotaan • Hold 90 Hari",
+    badgeText,
     `
-      <p style="margin:0 0 16px 0;">Halo <strong>${escapeHtml(params.name || "Driver")}</strong>,</p>
-      <p style="margin:0 0 16px 0;">${escapeHtml(reasonText)}</p>
+      <p style="margin:0 0 16px 0;">Halo <strong>${safeName}</strong>,</p>
+      <p style="margin:0 0 16px 0;">${openingText}</p>
       <div style="background-color:#0f172a;border-left:4px solid #f59e0b;border-radius:8px;padding:16px 18px;margin:20px 0;">
-        <p style="margin:0 0 8px 0;color:#fbbf24;font-weight:700;">⏳ Masa Tenggang Penyimpanan Data (90 Hari)</p>
+        <p style="margin:0 0 8px 0;color:#fbbf24;font-weight:700;">Data akun disimpan selama 90 hari</p>
         <p style="margin:0;font-size:14px;color:#cbd5e1;">
-          Seluruh data Anda (saldo Nismara Coin, XP/Level, armada truk, garasi, dan riwayat perjalanan) <strong>tidak langsung dihapus</strong> melainkan dibekukan dengan aman hingga:<br/>
+          Saldo Nismara Coin, Level, XP, armada, garasi, dan riwayat perjalanan Anda masih kami simpan hingga:<br/>
           <strong style="color:#ffffff;">${escapeHtml(formattedDeadline)}</strong>
         </p>
       </div>
       <p style="margin:0 0 16px 0;">
-        Jika Anda ingin kembali bergabung dengan Nismara Transport sebelum tanggal tersebut, cukup <strong>bergabung kembali ke server Discord Nismara</strong> dan <strong>ajukan lamaran ulang di Trucky VTC</strong>. Begitu diterima kembali, seluruh data dan aset Anda akan pulih secara utuh.
+        Anda tetap bisa berada di server Discord Nismara Transport. Kalau nanti sudah siap aktif mengemudi lagi sebelum tanggal tersebut, cukup daftar ulang lewat halaman Nismara Transport di Trucky atau hubungi pengurus di Discord. Begitu diterima kembali, seluruh data lama Anda akan aktif lagi seperti semula.
       </p>
       <p style="margin:24px 0;">
-        <a href="${DISCORD_INVITE_URL}" style="display:inline-block;padding:12px 20px;background-color:#5865F2;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600;margin-right:10px;">Gabung Discord Nismara</a>
-        <a href="${TRUCKY_VTC_URL}" style="display:inline-block;padding:12px 20px;background-color:#7c3aed;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600;">Halaman Trucky VTC</a>
+        <a href="${TRUCKY_VTC_URL}" style="display:inline-block;padding:12px 20px;background-color:#7c3aed;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600;margin-right:10px;margin-bottom:8px;">Daftar Ulang di Trucky</a>
+        <a href="${DISCORD_INVITE_URL}" style="display:inline-block;padding:12px 20px;background-color:#334155;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600;margin-bottom:8px;">Buka Discord Nismara</a>
       </p>
       <p style="margin:0;font-size:13px;color:#94a3b8;">
-        Apabila melewati batas 90 hari tanpa bergabung kembali, seluruh data akun Anda akan dihapus permanen oleh sistem kami.
+        Jika lewat 90 hari Anda belum kembali aktif, seluruh data akun akan terhapus permanen dari sistem kami.
       </p>
     `,
   );
 
   return sendResendEmail({
     to: params.to,
-    subject:
-      "[Nismara Transport] Pemberitahuan Keanggotaan & Retensi Data 90 Hari",
+    subject: isKicked
+      ? "[Nismara Transport] Keanggotaan driver Anda berakhir (data disimpan 90 hari)"
+      : "[Nismara Transport] Status driver Anda nonaktif (data disimpan 90 hari)",
     html,
   });
 }
@@ -176,26 +226,37 @@ export async function sendAccountHoldReminderEmail(params: {
   to: string;
   name: string;
   purgeScheduledAt: Date;
+  reason?: HoldEmailReason | null;
 }) {
   const formattedDeadline = formatWIBDate(params.purgeScheduledAt);
+  const isLeftDiscord = params.reason === "LEFT_DISCORD";
+  const actionGuide = isLeftDiscord
+    ? "Jika masih ingin kembali aktif, masuk ke server Discord Nismara Transport dulu lalu daftar ulang lewat halaman Nismara Transport di Trucky sebelum batas waktu habis."
+    : "Jika masih ingin kembali aktif, daftar ulang lewat halaman Nismara Transport di Trucky atau hubungi pengurus di Discord sebelum batas waktu habis.";
+
   const html = renderEmailShell(
-    "Pengingat: 7 Hari Lagi Data Anda Akan Dihapus Permanen",
+    "7 hari lagi data akun Anda akan dihapus",
     "#dc2626",
-    "Pengingat Terakhir • H-7",
+    "Pengingat H-7",
     `
       <p style="margin:0 0 16px 0;">Halo <strong>${escapeHtml(params.name || "Driver")}</strong>,</p>
       <p style="margin:0 0 16px 0;">
-        Masa tenggang 90 hari penyimpanan data akun Nismara Transport Anda akan berakhir dalam waktu <strong>7 hari</strong>, tepatnya pada:
+        Masa simpan 90 hari untuk data akun Nismara Transport Anda tinggal 7 hari lagi, tepatnya sampai:
       </p>
       <div style="background-color:#0f172a;border-left:4px solid #ef4444;border-radius:8px;padding:16px 18px;margin:20px 0;">
         <strong style="color:#fca5a5;font-size:16px;">${escapeHtml(formattedDeadline)}</strong>
       </div>
       <p style="margin:0 0 16px 0;">
-        Setelah tanggal tersebut, seluruh data termasuk Nismara Coin (NC), Level/XP, armada truk, garasi, dan galeri Anda akan dihapus permanen dan tidak dapat dipulihkan. Jika Anda ingin kembali, silakan bergabung lagi ke server Discord dan ajukan lamaran di Trucky VTC sebelum batas waktu berakhir.
+        Setelah tanggal tersebut, saldo Nismara Coin, Level, XP, armada, garasi, dan galeri Anda akan terhapus permanen. ${escapeHtml(actionGuide)}
       </p>
       <p style="margin:24px 0;">
-        <a href="${DISCORD_INVITE_URL}" style="display:inline-block;padding:12px 20px;background-color:#5865F2;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600;margin-right:10px;">Gabung Discord Nismara</a>
-        <a href="${TRUCKY_VTC_URL}" style="display:inline-block;padding:12px 20px;background-color:#7c3aed;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600;">Apply Ulang di Trucky</a>
+        ${
+          isLeftDiscord
+            ? `<a href="${DISCORD_INVITE_URL}" style="display:inline-block;padding:12px 20px;background-color:#5865F2;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600;margin-right:10px;margin-bottom:8px;">Gabung Kembali ke Discord</a>
+               <a href="${TRUCKY_VTC_URL}" style="display:inline-block;padding:12px 20px;background-color:#7c3aed;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600;margin-bottom:8px;">Daftar Ulang di Trucky</a>`
+            : `<a href="${TRUCKY_VTC_URL}" style="display:inline-block;padding:12px 20px;background-color:#7c3aed;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600;margin-right:10px;margin-bottom:8px;">Daftar Ulang di Trucky</a>
+               <a href="${DISCORD_INVITE_URL}" style="display:inline-block;padding:12px 20px;background-color:#334155;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600;margin-bottom:8px;">Buka Discord Nismara</a>`
+        }
       </p>
     `,
   );
@@ -203,7 +264,7 @@ export async function sendAccountHoldReminderEmail(params: {
   return sendResendEmail({
     to: params.to,
     subject:
-      "[Nismara Transport] Pengingat H-7: Data Akun Akan Dihapus Permanen",
+      "[Nismara Transport] Pengingat 7 hari sebelum data akun dihapus",
     html,
   });
 }
@@ -213,23 +274,23 @@ export async function sendAccountPurgedEmail(params: {
   name: string;
 }) {
   const html = renderEmailShell(
-    "Penghapusan Data Akun Selesai",
+    "Penghapusan data akun selesai",
     "#475569",
-    "Notifikasi Retensi Data",
+    "Retensi Data",
     `
       <p style="margin:0 0 16px 0;">Halo <strong>${escapeHtml(params.name || "Driver")}</strong>,</p>
       <p style="margin:0 0 16px 0;">
-        Karena masa tenggang penyimpanan 90 hari telah berakhir, seluruh data akun Nismara Transport Anda kini telah <strong>dihapus secara permanen</strong> dari sistem kami.
+        Masa simpan 90 hari telah berakhir, sehingga seluruh data akun Anda di Nismara Transport kini telah dihapus dari sistem kami.
       </p>
       <p style="margin:0;">
-        Terima kasih atas kebersamaan Anda selama menjadi bagian dari Nismara Transport. Pintu kami selalu terbuka jika suatu hari Anda ingin mendaftar kembali sebagai anggota baru.
+        Terima kasih pernah berkendara bersama Nismara Transport. Jika suatu hari ingin mendaftar lagi sebagai anggota baru, pintu kami tetap terbuka.
       </p>
     `,
   );
 
   return sendResendEmail({
     to: params.to,
-    subject: "[Nismara Transport] Konfirmasi Penghapusan Permanen Data Akun",
+    subject: "[Nismara Transport] Data akun Anda telah dihapus",
     html,
   });
 }
@@ -237,18 +298,29 @@ export async function sendAccountPurgedEmail(params: {
 export async function sendAccountRestoredEmail(params: {
   to: string;
   name: string;
+  restoredByName?: string | null;
+  restoreNote?: string | null;
 }) {
+  const actorLine = params.restoredByName
+    ? `<p style="margin:0 0 12px 0;font-size:14px;color:#94a3b8;">Dipulihkan oleh: <strong style="color:#e2e8f0;">${escapeHtml(params.restoredByName)}</strong></p>`
+    : "";
+  const noteBlock = params.restoreNote
+    ? `<div style="background-color:#0f172a;border-left:4px solid #16a34a;border-radius:8px;padding:12px 16px;margin:16px 0;font-size:14px;color:#cbd5e1;"><strong style="color:#86efac;">Catatan pengurus:</strong><br/>${escapeHtml(params.restoreNote)}</div>`
+    : "";
+
   const html = renderEmailShell(
-    "Selamat Datang Kembali di Nismara Transport!",
+    "Selamat datang kembali di Nismara Transport",
     "#16a34a",
-    "Akun Dipulihkan",
+    "Akun Aktif Kembali",
     `
       <p style="margin:0 0 16px 0;">Halo <strong>${escapeHtml(params.name || "Driver")}</strong>,</p>
       <p style="margin:0 0 16px 0;">
-        Selamat datang kembali! Status penahanan (hold) akun Anda telah dicabut dan seluruh data lama Anda (Nismara Coin, Level/XP, armada, garasi, dan riwayat perjalanan) kini <strong>aktif kembali sepenuhnya</strong>.
+        Status penahanan akun Anda sudah kami cabut. Saldo Nismara Coin, Level, XP, armada, garasi, dan riwayat perjalanan Anda sudah aktif lagi dan bisa langsung dipakai.
       </p>
+      ${actorLine}
+      ${noteBlock}
       <p style="margin:24px 0;">
-        <a href="${BASE_URL}/dashboard" style="display:inline-block;padding:12px 20px;background-color:#16a34a;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600;">Buka Dashboard Nismara</a>
+        <a href="${BASE_URL}/dashboard" style="display:inline-block;padding:12px 20px;background-color:#16a34a;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600;">Buka Dashboard</a>
       </p>
     `,
   );
@@ -256,7 +328,7 @@ export async function sendAccountRestoredEmail(params: {
   return sendResendEmail({
     to: params.to,
     subject:
-      "[Nismara Transport] Selamat Datang Kembali! Data Akun Anda Telah Dipulihkan",
+      "[Nismara Transport] Akun Anda aktif kembali",
     html,
   });
 }

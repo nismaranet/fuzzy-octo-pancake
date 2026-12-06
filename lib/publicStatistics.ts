@@ -1,7 +1,8 @@
 import clientPromise from "@/lib/mongodb";
 import { redis } from "@/lib/redis";
+import { getActiveDriversCount } from "@/lib/activeDrivers";
 
-const CACHE_KEY = "public:stats:360:v3";
+const CACHE_KEY = "public:stats:360:v4";
 const CACHE_TTL_SECONDS = 900; // 15 menit
 
 const MONTH_NAMES_ID = [
@@ -614,7 +615,7 @@ export async function getPublicStatistics(forceRefresh = false): Promise<PublicS
     racingAgg,
     quizAgg,
   ] = await Promise.all([
-    db.collection("users").countDocuments({ "accountHold.status": { $ne: true } }),
+    getActiveDriversCount(db),
     db.collection("teams").countDocuments({}),
 
     // 1. JobHistories grouped by WIB month + division (truck vs coach)

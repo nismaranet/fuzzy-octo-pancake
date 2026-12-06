@@ -3,6 +3,7 @@ import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/app/api/auth/[...nextauth]/route";
 import { redirect } from "next/navigation";
 import clientPromise from "@/lib/mongodb";
+import { getActiveDriverLinks } from "@/lib/activeDrivers";
 import { getCompanyMembersMap } from "@/lib/trucky";
 import { isWebOwner } from "@/lib/webConfig";
 import ManageUsersTable from "./ManageUsersTable";
@@ -25,11 +26,11 @@ export default async function ManageUsersPage() {
 
   const client = await clientPromise;
   const db = client.db();
-  const guildId = process.env.DISCORD_GUILD_ID;
+  const guildId = process.env.DISCORD_GUILD_ID || "863959415702028318";
 
-  // 1. Fetch data secara paralel
+  // 1. Fetch data secara paralel (Single Source of Truth: driver aktif non-Hold)
   const [driverLinks, webUsers] = await Promise.all([
-    db.collection("driverlinks").find({ guildId }).toArray(),
+    getActiveDriverLinks(db, guildId),
     db.collection("users").find({}).toArray(),
   ]);
 

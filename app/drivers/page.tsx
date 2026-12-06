@@ -1,5 +1,6 @@
 import { Metadata } from "next";
 import clientPromise from "@/lib/mongodb";
+import { getActiveDriverLinks } from "@/lib/activeDrivers";
 import { getCompanyMembersMap } from "@/lib/trucky";
 import DriversClient from "./DriversClient";
 
@@ -40,16 +41,13 @@ export default async function DriversPage() {
   const db = client.db();
   const guildId = process.env.DISCORD_GUILD_ID || "863959415702028318";
 
-  // Ambil data Trucky VTC resmi sebagai sumber utama
+  // Ambil data anggota aktif Nismara Transport di Trucky sebagai sumber utama
   const NISMARA_COMPANY_ID = process.env.TRUCKY_COMPANY_ID || "35643";
   const membersMap = await getCompanyMembersMap(Number(NISMARA_COMPANY_ID));
   const truckyMembers = Object.values(membersMap);
 
-  // Fetch driverlinks dan webUsers untuk memperkaya data profil & badge Nismara+
-  const driverLinks = await db
-    .collection("driverlinks")
-    .find({ guildId })
-    .toArray();
+  // Fetch driverlinks aktif (non-Hold) dan webUsers untuk memperkaya data profil & badge Nismara+
+  const driverLinks = await getActiveDriverLinks(db, guildId);
 
   const userIds = driverLinks.map((link) => link.userId);
   const webUsers = await db

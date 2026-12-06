@@ -5,6 +5,8 @@ import { authOptions } from "@/app/api/auth/[...nextauth]/route";
 import { deleteFileFromR2 } from "@/lib/r2";
 import { redis } from "@/lib/redis";
 import { ObjectId } from "mongodb";
+import { capturePastMemberSnapshot } from "@/lib/pastMembers";
+import type { PastMemberExitReason } from "@/lib/models/PastMember";
 
 function isR2Url(url?: string | null): boolean {
   if (!url || typeof url !== "string") return false;
@@ -31,6 +33,11 @@ export async function DELETE(
       expectedBotToken && authHeader === `Bearer ${expectedBotToken}`
     );
 
+    let actorDiscordId: string | null = "SYSTEM";
+    let actorName: string =
+      req.headers.get("x-purge-actor-name") || "Sistem Otomatis";
+    let purgeMethod = isBotAuthorized ? "AUTO_BOT_OR_CRON" : "MANUAL_MANAGER";
+
     if (!isBotAuthorized) {
       // Jika bukan dari Bot resmi, wajib session Manager
       const session = await getServerSession(authOptions);
@@ -42,6 +49,10 @@ export async function DELETE(
       if (!purgePassword || purgePassword !== process.env.PASSWORD_PURGE) {
         return NextResponse.json({ error: "Invalid Purge Password" }, { status: 403 });
       }
+
+      const rawActorId = session.user.discordId ?? session.user.id;
+      actorDiscordId = rawActorId ? String(rawActorId) : null;
+      actorName = session.user.name ? String(session.user.name) : "Manajer";
     }
 
     if (!discordId) {
@@ -75,6 +86,40 @@ export async function DELETE(
     const user = await db.collection("users").findOne({ discordId });
     const userIdObj = user ? (user._id as ObjectId) : null;
     const userTruckyId = user?.truckyId ? String(user.truckyId) : null;
+
+    // 2.0 Simpan snapshot permanen ke koleksi `pastmembers` SEBELUM seluruh koleksi aktif dihapus
+    try {
+      const headerReason = req.headers.get("x-purge-reason");
+      const allowedReasons: PastMemberExitReason[] = [
+        "LEFT_DISCORD",
+        "LEFT_TRUCKY",
+        "KICKED_TRUCKY",
+        "MANUAL_PURGE",
+        "HOLD_EXPIRED_PURGE",
+        "UNKNOWN",
+      ];
+      const holdReason = user?.accountHold?.reason;
+      const exitReason: PastMemberExitReason =
+        headerReason && allowedReasons.includes(headerReason as PastMemberExitReason)
+          ? (headerReason as PastMemberExitReason)
+          : holdReason && allowedReasons.includes(holdReason as PastMemberExitReason)
+            ? (holdReason as PastMemberExitReason)
+            : isBotAuthorized
+              ? "HOLD_EXPIRED_PURGE"
+              : "MANUAL_PURGE";
+
+      await capturePastMemberSnapshot({
+        discordId,
+        status: "PURGED",
+        reason: exitReason,
+        actorDiscordId,
+        actorName,
+        method: purgeMethod,
+        dbOverride: db,
+      });
+    } catch (archiveErr) {
+      console.error("[Purge] Failed archiving user into pastmembers:", archiveErr);
+    }
 
     // Kumpulan URL media di R2 yang harus dihapus
     const mediaUrlsToDelete: string[] = [];
@@ -585,6 +630,35 @@ export async function DELETE(
       db.collection("avatardecorations").updateMany(
         { updatedByDiscordId: discordId },
         { $set: { updatedByDiscordId: null } },
+      ),
+    );
+
+    // 7.10 Bersihkan log Account Hold milik target & anonimkan jejak aktor jika manajer di-purge
+    deletePromises.push(
+      db.collection("accountholdlogs").deleteMany({
+        targetDiscordId: discordId,
+      }),
+    );
+    deletePromises.push(
+      db.collection("accountholdlogs").updateMany(
+        { actorDiscordId: discordId },
+        { $set: { actorDiscordId: null } },
+      ),
+    );
+
+    // 7.11 Koleksi `pastmembers` adalah arsip permanen eks-member (TIDAK dihapus untuk target),
+    // namun jika yang di-purge adalah manajer, anonimkan jejak actorDiscordId/hrUpdatedByDiscordId pada catatan orang lain
+    deletePromises.push(
+      db.collection("pastmembers").updateMany(
+        { hrUpdatedByDiscordId: discordId },
+        { $set: { hrUpdatedByDiscordId: null } },
+      ),
+    );
+    deletePromises.push(
+      db.collection("pastmembers").updateMany(
+        { "events.actorDiscordId": discordId },
+        { $set: { "events.$[ev].actorDiscordId": null } },
+        { arrayFilters: [{ "ev.actorDiscordId": discordId }] },
       ),
     );
 
