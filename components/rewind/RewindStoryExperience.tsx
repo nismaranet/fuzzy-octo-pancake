@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import Link from "next/link";
+import { animate, createTimeline } from "animejs";
 import {
   Volume2,
   VolumeX,
@@ -25,7 +26,6 @@ import {
   Star,
   Award,
   LogIn,
-  Music,
   ArrowRight,
   Receipt,
   ShieldCheck,
@@ -35,7 +35,13 @@ import type {
   PersonalRewind2026,
   RewindGalleryPhoto,
 } from "@/lib/rewind2026";
-import { RewindAudioPlayer } from "@/lib/rewindAudio";
+import { RewindAudioPlayer, playRewindWarpSound } from "@/lib/rewindAudio";
+import {
+  buildDistanceComparison,
+  buildDrivingTimeComparison,
+  buildTonnageComparison,
+  buildPassengerComparison,
+} from "@/lib/rewindComparisons";
 import {
   downloadRewindPosterPng,
   type RewindPosterFormat,
@@ -75,7 +81,7 @@ function formatDrivingDuration(totalSeconds: number): string {
 }
 
 function formatWibDate(iso?: string): string {
-  if (!iso) return "28 Desember 2026, 00:00 WIB";
+  if (!iso) return "20 Desember 2026, 00:00 WIB";
   return (
     new Date(iso).toLocaleString("id-ID", {
       timeZone: "Asia/Jakarta",
@@ -112,6 +118,9 @@ export default function RewindStoryExperience({
   isLoggedIn = false,
 }: Props) {
   const [started, setStarted] = useState(false);
+  const [warping, setWarping] = useState(false);
+  const [portalExitFlash, setPortalExitFlash] = useState(false);
+  const portalVeilRef = useRef<HTMLDivElement | null>(null);
   const [currentIdx, setCurrentIdx] = useState(0);
   const [paused, setPaused] = useState(false);
   const [muted, setMuted] = useState(false);
@@ -257,6 +266,11 @@ export default function RewindStoryExperience({
     // =========================================================================
     // SCENE 2: DEEP COBALT AUTOBAHN — ANIMATED HIGHWAY ROUTE + MOTION BEACON
     // =========================================================================
+    const collectiveDistCmp = buildDistanceComparison(collective.totalKm);
+    const collectiveTimeCmp = buildDrivingTimeComparison(collective.totalHours * 3600);
+    const collectiveTonCmp = buildTonnageComparison(collective.totalMassTons);
+    const collectivePaxCmp = buildPassengerComparison(collective.totalPassengers);
+
     list.push({
       id: "collective-distance",
       chapter: "Kolektif 2026",
@@ -265,7 +279,7 @@ export default function RewindStoryExperience({
       bgClass: "bg-[#06132E] text-white",
       orbA: "bg-sky-400/30",
       orbB: "bg-amber-400/20",
-      durationMs: 9000,
+      durationMs: 9500,
       render: () => (
         <div className="w-full max-w-4xl mx-auto space-y-6">
           <div className="space-y-2 text-left">
@@ -296,15 +310,10 @@ export default function RewindStoryExperience({
               </span>
             </div>
             <p data-anim="subcopy" className="text-base sm:text-xl font-semibold text-sky-200 mt-2">
-              Setara{" "}
-              <strong
-                data-counter={collective.earthLaps}
-                data-decimals="1"
-                className="text-white tabular-nums"
-              >
-                {collective.earthLaps.toLocaleString("id-ID")}
-              </strong>{" "}
-              kali memutari garis khatulistiwa Bumi.
+              {collectiveDistCmp.headline}.
+            </p>
+            <p data-anim="subcopy" className="text-xs sm:text-sm text-slate-300 mt-1">
+              {collectiveDistCmp.subfact}
             </p>
           </div>
 
@@ -353,8 +362,8 @@ export default function RewindStoryExperience({
             />
           </div>
 
-          {/* Crisp Bottom Telemetry Ticker Strip */}
-          <div className="grid grid-cols-3 gap-4 border-t border-white/15 pt-5 text-left">
+          {/* Crisp Bottom Telemetry Ticker Strip with Dynamic Real-World Benchmarks */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 border-t border-white/15 pt-5 text-left">
             <div data-anim="card">
               <p className="text-[11px] font-bold uppercase tracking-widest text-sky-300/80">
                 Waktu di Jalan
@@ -364,6 +373,9 @@ export default function RewindStoryExperience({
                   {formatNum(collective.totalHours)}
                 </span>{" "}
                 <span className="text-sm font-semibold text-slate-300">jam</span>
+              </p>
+              <p className="text-xs text-sky-200/90 mt-0.5">
+                {collectiveTimeCmp.shortLabel}
               </p>
             </div>
             <div data-anim="card">
@@ -376,6 +388,9 @@ export default function RewindStoryExperience({
                 </span>{" "}
                 <span className="text-sm font-semibold text-slate-300">ton</span>
               </p>
+              <p className="text-xs text-amber-200/90 mt-0.5">
+                {collectiveTonCmp.shortLabel}
+              </p>
             </div>
             <div data-anim="card">
               <p className="text-[11px] font-bold uppercase tracking-widest text-teal-300">
@@ -386,6 +401,9 @@ export default function RewindStoryExperience({
                   {formatNum(collective.totalPassengers)}
                 </span>{" "}
                 <span className="text-sm font-semibold text-slate-300">penumpang</span>
+              </p>
+              <p className="text-xs text-teal-200/85 mt-0.5">
+                {collectivePaxCmp.shortLabel}
               </p>
             </div>
           </div>
@@ -1257,11 +1275,13 @@ export default function RewindStoryExperience({
               <div className="space-y-5">
                 <div className="relative inline-block">
                   <div data-anim="hero-num">
-                    <p className="text-6xl sm:text-8xl font-black tracking-tighter text-amber-300 tabular-nums leading-none">
-                      <span data-counter={personal.totalKm}>
-                        {formatNum(personal.totalKm)}
+                    <p className="text-5xl sm:text-7xl font-black tracking-tighter text-amber-300 tabular-nums leading-none">
+                      <span data-counter={personal.totalJobs}>
+                        {formatNum(personal.totalJobs)}
                       </span>
-                      <span className="text-2xl sm:text-3xl text-white ml-2">km</span>
+                      <span className="text-2xl sm:text-3xl text-white ml-2.5">
+                        perjalanan
+                      </span>
                     </p>
                   </div>
 
@@ -1269,7 +1289,7 @@ export default function RewindStoryExperience({
                   {personal.percentileTop && (
                     <div
                       data-anim="stamp"
-                      className="mt-3 sm:mt-0 sm:absolute sm:-right-32 sm:-top-5 inline-flex items-center px-3.5 py-1.5 rounded-lg border-2 border-fuchsia-300 bg-fuchsia-500/20 text-fuchsia-100 font-black text-xs uppercase tracking-widest shadow-lg"
+                      className="mt-3 sm:mt-0 sm:absolute sm:-right-36 sm:-top-5 inline-flex items-center px-3.5 py-1.5 rounded-lg border-2 border-fuchsia-300 bg-fuchsia-500/20 text-fuchsia-100 font-black text-xs uppercase tracking-widest shadow-lg"
                     >
                       TOP {personal.percentileTop}% DRIVER
                     </div>
@@ -1277,12 +1297,11 @@ export default function RewindStoryExperience({
                 </div>
 
                 <p data-anim="subcopy" className="text-sm sm:text-base text-slate-200">
-                  <strong className="text-white">{formatNum(personal.totalJobs)} perjalanan</strong> ·{" "}
-                  <strong className="text-sky-300">
-                    {formatDrivingDuration(personal.totalDurationSeconds)}
+                  Pendapatan bersih{" "}
+                  <strong className="text-emerald-300 tabular-nums">
+                    {formatNum(personal.totalNetNc)} NC
                   </strong>{" "}
-                  mengemudi bersama Nismara ·{" "}
-                  <strong className="text-emerald-300">{formatNum(personal.totalNetNc)} NC</strong> bersih
+                  dari seluruh pengiriman yang kamu selesaikan di 2026.
                 </p>
 
                 {/* Logistics vs Coaches Division Split */}
@@ -1333,6 +1352,412 @@ export default function RewindStoryExperience({
       });
 
       if (personal.hasActivity) {
+        const distCmp = buildDistanceComparison(personal.totalKm);
+        const avgKmPerJob =
+          personal.totalJobs > 0 ? Math.round(personal.totalKm / personal.totalJobs) : 0;
+
+        // =====================================================================
+        // SCENE 6B: PERSONAL DISTANCE — BUMI-BULAN / KELILING BUMI / NUSANTARA
+        // =====================================================================
+        list.push({
+          id: "personal-distance",
+          chapter: "Perjalananmu",
+          chromeMode: "dark",
+          motif: "constellation",
+          bgClass: "bg-[#07152B] text-white",
+          orbA: "bg-sky-500/25",
+          orbB: "bg-amber-400/20",
+          durationMs: 9000,
+          render: () => (
+            <div className="w-full max-w-3xl mx-auto space-y-6 text-left">
+              <div className="flex items-center justify-between gap-3 flex-wrap">
+                <p
+                  data-anim="pill"
+                  className="text-xs font-black uppercase tracking-[0.26em] text-sky-300"
+                >
+                  Jarak Tempuhmu
+                </p>
+                <span
+                  data-anim="stamp"
+                  className="inline-flex items-center px-3 py-1 rounded-md border border-amber-300/50 bg-amber-400/15 text-amber-200 text-xs font-bold uppercase tracking-wider"
+                >
+                  {distCmp.badge}
+                </span>
+              </div>
+
+              <div data-anim="hero-num">
+                <p className="text-5xl sm:text-8xl font-black tracking-tighter text-amber-300 tabular-nums leading-none">
+                  <span data-counter={personal.totalKm}>
+                    {formatNum(personal.totalKm)}
+                  </span>
+                  <span className="text-2xl sm:text-4xl text-white ml-2">km</span>
+                </p>
+              </div>
+
+              <div className="space-y-2">
+                <h2
+                  data-anim="headline"
+                  className="text-2xl sm:text-4xl font-black text-white leading-tight"
+                >
+                  {distCmp.headline}.
+                </h2>
+                <p
+                  data-anim="subcopy"
+                  className="text-sm sm:text-base text-slate-300 leading-relaxed max-w-2xl"
+                >
+                  {distCmp.subfact}
+                </p>
+              </div>
+
+              {/* Animated Trajectory Arc with Travelling Beacon */}
+              <div className="relative py-1">
+                <svg
+                  viewBox="0 0 700 84"
+                  className="w-full h-16 sm:h-20 overflow-visible"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M 18 66 Q 350 -10 682 52"
+                    fill="none"
+                    stroke="rgba(148,163,184,0.2)"
+                    strokeWidth="3.5"
+                    strokeDasharray="6 7"
+                  />
+                  <path
+                    data-anim="draw-path"
+                    d="M 18 66 Q 350 -10 682 52"
+                    fill="none"
+                    stroke="url(#personalOrbitGrad)"
+                    strokeWidth="4"
+                    strokeLinecap="round"
+                  />
+                  <path
+                    data-anim="motion-track"
+                    d="M 18 66 Q 350 -10 682 52"
+                    fill="none"
+                    stroke="transparent"
+                  />
+                  <circle cx="18" cy="66" r="7" fill="#38BDF8" />
+                  <circle cx="682" cy="52" r="8" fill="#FDE047" />
+                  <defs>
+                    <linearGradient id="personalOrbitGrad" x1="0" y1="0" x2="1" y2="0">
+                      <stop offset="0%" stopColor="#38BDF8" />
+                      <stop offset="100%" stopColor="#FDE047" />
+                    </linearGradient>
+                  </defs>
+                </svg>
+                <span
+                  data-anim="motion-beacon"
+                  className="absolute top-0 left-0 w-3.5 h-3.5 -ml-1.5 -mt-1.5 rounded-full bg-amber-300 shadow-[0_0_20px_5px_rgba(253,224,71,0.9)] opacity-0 pointer-events-none"
+                />
+                <div className="flex items-center justify-between text-[11px] font-mono text-slate-400 mt-1">
+                  <span>GARASI AWAL</span>
+                  <span className="text-amber-200">{distCmp.targetLabel.toUpperCase()}</span>
+                </div>
+              </div>
+
+              <div
+                data-anim="card"
+                className="flex flex-wrap items-center justify-between gap-4 border-t border-white/15 pt-4 text-sm text-slate-300"
+              >
+                <span>
+                  Rata-rata{" "}
+                  <strong className="text-white tabular-nums">
+                    {formatNum(avgKmPerJob)} km
+                  </strong>{" "}
+                  per perjalanan.
+                </span>
+                {personal.rankings.km.rank && (
+                  <span className="font-mono text-xs text-sky-300">
+                    Peringkat #{personal.rankings.km.rank} dari{" "}
+                    {personal.rankings.totalRankedDrivers} driver
+                  </span>
+                )}
+              </div>
+            </div>
+          ),
+        });
+
+        // =====================================================================
+        // SCENE 6C: PERSONAL DRIVING HOURS — MUDIK JKT-SBY & HARI KERJA KANTORAN
+        // =====================================================================
+        const timeCmp = buildDrivingTimeComparison(personal.totalDurationSeconds);
+        list.push({
+          id: "personal-hours",
+          chapter: "Perjalananmu",
+          chromeMode: "dark",
+          motif: "aurora",
+          bgClass: "bg-[#110D24] text-white",
+          orbA: "bg-indigo-500/25",
+          orbB: "bg-amber-400/20",
+          durationMs: 9000,
+          render: () => (
+            <div className="w-full max-w-3xl mx-auto space-y-6 text-left">
+              <p
+                data-anim="pill"
+                className="text-xs font-black uppercase tracking-[0.26em] text-amber-300 flex items-center gap-2"
+              >
+                <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Waktu di Balik Kemudi</span>
+              </p>
+
+              <div data-anim="hero-num" className="space-y-2">
+                <p className="text-5xl sm:text-7xl font-black tracking-tight text-white tabular-nums leading-none">
+                  {formatDrivingDuration(personal.totalDurationSeconds)}
+                </p>
+                <h2
+                  data-anim="headline"
+                  className="text-xl sm:text-3xl font-bold text-amber-300 leading-snug"
+                >
+                  {timeCmp.headline}.
+                </h2>
+                <p data-anim="subcopy" className="text-sm text-slate-300 max-w-xl">
+                  {timeCmp.subfact}
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
+                <div
+                  data-anim="card"
+                  className="rounded-2xl border border-amber-300/30 bg-white/[0.06] p-5 space-y-2"
+                >
+                  <p className="text-[11px] font-bold uppercase tracking-widest text-amber-300">
+                    Mudik Jakarta - Surabaya
+                  </p>
+                  <p className="text-3xl sm:text-4xl font-black text-white tabular-nums">
+                    {timeCmp.mudikValue}
+                  </p>
+                  <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
+                    <div
+                      data-anim="hbar"
+                      className="h-full w-4/5 rounded-full bg-amber-300 origin-left"
+                    />
+                  </div>
+                  <p className="text-xs text-slate-300 leading-relaxed">
+                    {timeCmp.mudikNote}
+                  </p>
+                </div>
+
+                <div
+                  data-anim="card"
+                  className="rounded-2xl border border-sky-300/30 bg-white/[0.06] p-5 space-y-2"
+                >
+                  <p className="text-[11px] font-bold uppercase tracking-widest text-sky-300">
+                    Jam Kerja Kantoran
+                  </p>
+                  <p className="text-3xl sm:text-4xl font-black text-white tabular-nums">
+                    {timeCmp.officeValue}
+                  </p>
+                  <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
+                    <div
+                      data-anim="hbar"
+                      className="h-full w-3/4 rounded-full bg-sky-300 origin-left"
+                    />
+                  </div>
+                  <p className="text-xs text-slate-300 leading-relaxed">
+                    {timeCmp.officeNote}
+                  </p>
+                </div>
+              </div>
+            </div>
+          ),
+        });
+
+        // =====================================================================
+        // SCENE 6D: PERSONAL TONNAGE — MONAS / BOEING 747 / GAJAH (ONLY IF > 0)
+        // =====================================================================
+        if (personal.totalMassTons > 0) {
+          const tonCmp = buildTonnageComparison(personal.totalMassTons);
+          const avgTonsPerTruck =
+            personal.truckJobs > 0
+              ? (personal.totalMassTons / personal.truckJobs).toFixed(1)
+              : null;
+
+          list.push({
+            id: "personal-tonnage",
+            chapter: "Perjalananmu",
+            chromeMode: "light",
+            motif: "topography",
+            bgClass: "bg-[#F4EDE0] text-[#111111]",
+            durationMs: 9000,
+            render: () => (
+              <div className="w-full max-w-3xl mx-auto space-y-6 text-left">
+                <div className="flex items-center justify-between gap-3 flex-wrap">
+                  <p
+                    data-anim="pill"
+                    className="text-xs font-black uppercase tracking-[0.26em] text-[#9A3412]"
+                  >
+                    Total Tonase Muatan
+                  </p>
+                  <span
+                    data-anim="stamp"
+                    className="inline-flex items-center px-3 py-1 rounded-md border-2 border-[#111111] bg-[#111111] text-[#F4EDE0] text-xs font-black uppercase tracking-wider"
+                  >
+                    {tonCmp.badge}
+                  </span>
+                </div>
+
+                <div data-anim="hero-num">
+                  <p className="text-5xl sm:text-8xl font-black tracking-tighter text-[#111111] tabular-nums leading-none">
+                    <span data-counter={Math.round(personal.totalMassTons)}>
+                      {formatNum(personal.totalMassTons)}
+                    </span>
+                    <span className="text-2xl sm:text-4xl text-[#9A3412] ml-2">
+                      ton
+                    </span>
+                  </p>
+                </div>
+
+                <div className="space-y-2">
+                  <h2
+                    data-anim="headline"
+                    className="text-2xl sm:text-4xl font-black text-[#111111] leading-tight"
+                  >
+                    {tonCmp.headline}.
+                  </h2>
+                  <p
+                    data-anim="subcopy"
+                    className="text-sm sm:text-base text-[#374151] leading-relaxed max-w-2xl"
+                  >
+                    {tonCmp.subfact}
+                  </p>
+                </div>
+
+                {/* Editorial Weight Scale Plate */}
+                <div
+                  data-anim="waybill"
+                  className="rounded-2xl border-2 border-[#111111] bg-white p-5 grid grid-cols-1 sm:grid-cols-2 gap-4 shadow-[6px_6px_0px_#111111]"
+                >
+                  <div>
+                    <p className="text-[11px] font-bold uppercase tracking-widest text-[#6B7280]">
+                      Pembanding Skala
+                    </p>
+                    <p className="text-2xl sm:text-3xl font-black text-[#9A3412] tabular-nums mt-0.5">
+                      {tonCmp.secondaryValue}
+                    </p>
+                    <p className="text-xs text-[#374151] mt-1">
+                      {tonCmp.secondaryLabel}
+                    </p>
+                  </div>
+                  <div className="sm:border-l sm:border-[#111111]/15 sm:pl-4 flex flex-col justify-center">
+                    <p className="text-[11px] font-bold uppercase tracking-widest text-[#6B7280]">
+                      Catatan Kargo Truk
+                    </p>
+                    <p className="text-2xl sm:text-3xl font-black text-[#111111] tabular-nums mt-0.5">
+                      {avgTonsPerTruck ? `${avgTonsPerTruck} ton` : `${formatNum(personal.truckJobs)} job`}
+                    </p>
+                    <p className="text-xs text-[#374151] mt-1">
+                      {avgTonsPerTruck
+                        ? `Rata-rata muatan dari ${formatNum(personal.truckJobs)} pengiriman truk.`
+                        : "Total pengiriman kargo sepanjang 2026."}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            ),
+          });
+        }
+
+        // =====================================================================
+        // SCENE 6E: PERSONAL COACHES PASSENGERS — WARGA KOTA SOLOK (ONLY IF > 0)
+        // =====================================================================
+        if (personal.coachJobs > 0 && personal.totalPassengers > 0) {
+          const paxCmp = buildPassengerComparison(personal.totalPassengers);
+          const avgPaxPerBus = Math.round(
+            personal.totalPassengers / personal.coachJobs
+          );
+
+          list.push({
+            id: "personal-coaches",
+            chapter: "Perjalananmu",
+            chromeMode: "dark",
+            motif: "bokeh",
+            bgClass: "bg-[#062226] text-white",
+            orbA: "bg-teal-400/25",
+            orbB: "bg-amber-400/20",
+            durationMs: 9000,
+            render: () => (
+              <div className="w-full max-w-3xl mx-auto space-y-6 text-left">
+                <div className="flex items-center justify-between gap-3 flex-wrap">
+                  <p
+                    data-anim="pill"
+                    className="text-xs font-black uppercase tracking-[0.26em] text-teal-300 flex items-center gap-2"
+                  >
+                    <Bus className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Penumpang Coaches</span>
+                  </p>
+                  <span
+                    data-anim="stamp"
+                    className="inline-flex items-center px-3 py-1 rounded-md border border-teal-300/50 bg-teal-400/15 text-teal-100 text-xs font-bold uppercase tracking-wider"
+                  >
+                    {paxCmp.badge}
+                  </span>
+                </div>
+
+                <div data-anim="hero-num">
+                  <p className="text-5xl sm:text-8xl font-black tracking-tighter text-teal-300 tabular-nums leading-none">
+                    <span data-counter={personal.totalPassengers}>
+                      {formatNum(personal.totalPassengers)}
+                    </span>
+                    <span className="text-2xl sm:text-4xl text-white ml-2">
+                      penumpang
+                    </span>
+                  </p>
+                </div>
+
+                <div className="space-y-2">
+                  <h2
+                    data-anim="headline"
+                    className="text-2xl sm:text-4xl font-black text-white leading-tight"
+                  >
+                    {paxCmp.headline}.
+                  </h2>
+                  <p
+                    data-anim="subcopy"
+                    className="text-sm sm:text-base text-teal-100/85 leading-relaxed max-w-2xl"
+                  >
+                    {paxCmp.subfact}
+                  </p>
+                </div>
+
+                {/* Boarding-Pass Ticket Comparison */}
+                <div
+                  data-anim="waybill"
+                  className="rounded-2xl border border-teal-300/30 bg-white/[0.07] p-5 grid grid-cols-1 sm:grid-cols-3 gap-4"
+                >
+                  <div>
+                    <p className="text-[11px] font-bold uppercase tracking-widest text-teal-300">
+                      Airbus A320 (180 kursi)
+                    </p>
+                    <p className="text-2xl font-black text-white tabular-nums mt-1">
+                      {paxCmp.a320Count}
+                    </p>
+                  </div>
+                  <div className="sm:border-l sm:border-white/15 sm:pl-4">
+                    <p className="text-[11px] font-bold uppercase tracking-widest text-amber-300">
+                      Bus Pariwisata (45 kursi)
+                    </p>
+                    <p className="text-2xl font-black text-white tabular-nums mt-1">
+                      {paxCmp.tourBusCount}
+                    </p>
+                  </div>
+                  <div className="sm:border-l sm:border-white/15 sm:pl-4">
+                    <p className="text-[11px] font-bold uppercase tracking-widest text-slate-300">
+                      Rata-Rata per Trip
+                    </p>
+                    <p className="text-2xl font-black text-white tabular-nums mt-1">
+                      {formatNum(avgPaxPerBus)} pax
+                    </p>
+                    <p className="text-[11px] text-slate-300 mt-0.5">
+                      Dari {formatNum(personal.coachJobs)} perjalanan bus
+                    </p>
+                  </div>
+                </div>
+              </div>
+            ),
+          });
+        }
+
         // =====================================================================
         // SCENE 7: SUNSET SKYLINE — FULL-WIDTH 12-MONTH EQUALIZER + WIB CLOCK
         // =====================================================================
@@ -2288,6 +2713,21 @@ export default function RewindStoryExperience({
     else choreoRef.current.play();
   }, [paused]);
 
+  // Smooth fade-out of the golden portal flash as Slide 1 emerges
+  useEffect(() => {
+    if (!started || !portalExitFlash || !portalVeilRef.current) return;
+    animate(portalVeilRef.current, {
+      opacity: [0.94, 0],
+      scale: [1, 1.12],
+      duration: 580,
+      ease: "out(3)",
+    });
+    const timer = window.setTimeout(() => {
+      setPortalExitFlash(false);
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, [started, portalExitFlash]);
+
   // Rock-solid RAF Auto-Advance Timer (zero nested setState, zero React 19 StrictMode double-skip!)
   useEffect(() => {
     if (!started || paused || safeIdx >= totalSlides - 1) return;
@@ -2320,20 +2760,95 @@ export default function RewindStoryExperience({
     return () => cancelAnimationFrame(rafId);
   }, [started, paused, safeIdx, totalSlides, activeSlide.durationMs]);
 
-  const handleStart = async (withSound: boolean) => {
+  const handleStart = async () => {
+    if (warping || started) return;
+
+    setWarping(true);
+    playRewindWarpSound(0.24);
+
+    // Unlock & start soundtrack immediately inside the user click gesture
+    const player = new RewindAudioPlayer(musicUrl);
+    playerRef.current = player;
+    player.setMuted(false);
+    setMuted(false);
+    void player.start().then(() => {
+      setAudioMode(player.getMode());
+    });
+
+    const root = splashRootRef.current;
+    if (root) {
+      const leftLockup = root.querySelector<HTMLElement>('[data-warp="left"]');
+      const filmCol = root.querySelector<HTMLElement>('[data-warp="film"]');
+      const closeBtn = root.querySelector<HTMLElement>('[data-warp="close"]');
+      const yearZoom = root.querySelector<HTMLElement>('[data-warp="year"]');
+      const flashVeil = root.querySelector<HTMLElement>('[data-warp="flash"]');
+
+      const tl = createTimeline({ defaults: { ease: "in(3)" } });
+
+      if (closeBtn) {
+        tl.add(closeBtn, { opacity: [1, 0], duration: 240 }, 0);
+      }
+      if (leftLockup) {
+        tl.add(
+          leftLockup,
+          {
+            scale: [1, 0.58],
+            x: [0, 72],
+            opacity: [1, 0],
+            duration: 540,
+            ease: "in(3)",
+          },
+          0
+        );
+      }
+      if (filmCol) {
+        tl.add(
+          filmCol,
+          {
+            scale: [1, 1.48],
+            x: [0, 110],
+            opacity: [1, 0],
+            duration: 560,
+            ease: "in(3)",
+          },
+          0
+        );
+      }
+      if (yearZoom) {
+        tl.add(
+          yearZoom,
+          {
+            scale: [0.16, 2.4],
+            opacity: [0, 0.95, 0],
+            duration: 840,
+            ease: "in(2)",
+          },
+          220
+        );
+      }
+      if (flashVeil) {
+        tl.add(
+          flashVeil,
+          {
+            opacity: [0, 0.94],
+            duration: 340,
+            ease: "in(2)",
+          },
+          820
+        );
+      }
+    }
+
+    await new Promise((r) => window.setTimeout(r, 1180));
+
     elapsedMsRef.current = 0;
     hasAdvancedRef.current = false;
-    setStarted(true);
     setCurrentIdx(0);
     setProgress(0);
     setPaused(false);
-    setMuted(!withSound);
-
-    const player = new RewindAudioPlayer(musicUrl);
-    playerRef.current = player;
-    player.setMuted(!withSound);
-    await player.start();
-    setAudioMode(player.getMode());
+    setPortalExitFlash(true);
+    setStarted(true);
+    setWarping(false);
   };
 
   const toggleMute = () => {
@@ -2374,7 +2889,12 @@ export default function RewindStoryExperience({
         ref={splashRootRef}
         className="fixed inset-0 z-[70] bg-[#090B11] text-slate-50 flex items-center justify-center p-6 sm:p-10 overflow-hidden"
       >
-        <RewindLivingBackdrop motif="highway" lightMode={false} paused={false} />
+        <RewindLivingBackdrop
+          motif="highway"
+          lightMode={false}
+          paused={false}
+          warpBoost={warping}
+        />
         <div
           data-anim="orb"
           className="absolute -top-24 -left-24 w-[28rem] h-[28rem] rounded-full bg-amber-400/20 blur-[120px] pointer-events-none"
@@ -2384,7 +2904,29 @@ export default function RewindStoryExperience({
           className="absolute -bottom-24 right-1/4 w-96 h-96 rounded-full bg-sky-400/15 blur-[120px] pointer-events-none"
         />
 
-        <div className="absolute top-5 right-5 z-30">
+        {/* Time-Tunnel Center Zoom "2026" (appears while being pulled into warp) */}
+        <div
+          data-warp="year"
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-20 flex items-center justify-center opacity-0 select-none"
+        >
+          <span className="text-7xl sm:text-9xl font-black tracking-[0.22em] text-[#FFF5D6] drop-shadow-[0_0_48px_rgba(245,197,106,0.95)]">
+            2026
+          </span>
+        </div>
+
+        {/* Portal Warp Climax Flash Veil */}
+        <div
+          data-warp="flash"
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-40 opacity-0"
+          style={{
+            background:
+              "radial-gradient(circle at 50% 50%, #FFFBEB 0%, #F5D99B 45%, #090B11 100%)",
+          }}
+        />
+
+        <div data-warp="close" className="absolute top-5 right-5 z-30">
           <Link
             href={isLoggedIn ? "/dashboard" : "/"}
             className="min-h-[42px] min-w-[42px] rounded-full bg-white/10 hover:bg-white/20 border border-white/15 flex items-center justify-center text-white transition"
@@ -2396,7 +2938,7 @@ export default function RewindStoryExperience({
 
         <div className="relative z-10 w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
           {/* Left Asymmetric Editorial Lockup */}
-          <div className="lg:col-span-7 space-y-6 text-left">
+          <div data-warp="left" className="lg:col-span-7 space-y-6 text-left will-change-transform">
             {isOwnerPreview && (
               <div
                 data-anim="pill"
@@ -2441,33 +2983,35 @@ export default function RewindStoryExperience({
                   ? `Kilas balik tahun pertama website Nismara Transport, dirangkum khusus untuk ${personal.driver.name}.`
                   : "Kilas balik tahun pertama website Nismara Transport bersama seluruh driver ETS2, ATS, dan Coaches."}
               </p>
+              <p
+                data-anim="subcopy"
+                className="text-xs text-slate-400"
+              >
+                Periode data: 1 Januari - 19 Desember 2026 (23:59 WIB)
+              </p>
             </div>
 
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-2">
+            <div className="flex items-center pt-2">
               <button
                 type="button"
                 data-anim="card"
-                onClick={() => handleStart(true)}
-                className="min-h-[52px] px-7 py-3.5 rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-sm tracking-wide flex items-center justify-center gap-2.5 shadow-[0_0_36px_rgba(245,185,66,0.38)] transition cursor-pointer"
+                disabled={warping}
+                onClick={handleStart}
+                className="min-h-[52px] px-8 py-3.5 rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-sm tracking-wide inline-flex items-center justify-center gap-2.5 shadow-[0_0_36px_rgba(245,185,66,0.38)] transition cursor-pointer disabled:opacity-80"
               >
-                <Music className="w-4 h-4" />
-                <span>Mulai dengan Musik</span>
+                <Play className="w-4 h-4 fill-current" />
+                <span>Mulai Rewind</span>
                 <ArrowRight className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                data-anim="card"
-                onClick={() => handleStart(false)}
-                className="min-h-[52px] px-6 py-3.5 rounded-full bg-white/10 hover:bg-white/15 border border-white/15 text-slate-100 font-semibold text-sm transition cursor-pointer"
-              >
-                Tanpa Suara
               </button>
             </div>
           </div>
 
           {/* Right Vertical 35mm Gallery Filmstrip */}
           {loopFilm.length > 0 && (
-            <div className="hidden lg:block lg:col-span-5 relative h-[78vh] overflow-hidden rounded-3xl border border-white/15 bg-black/60 px-4">
+            <div
+              data-warp="film"
+              className="hidden lg:block lg:col-span-5 relative h-[78vh] overflow-hidden rounded-3xl border border-white/15 bg-black/60 px-4 will-change-transform"
+            >
               <div className="absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-[#090B11] to-transparent z-10 pointer-events-none" />
               <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-[#090B11] to-transparent z-10 pointer-events-none" />
               <div data-anim="filmstrip" className="space-y-4 py-4">
@@ -2513,6 +3057,19 @@ export default function RewindStoryExperience({
         }
       }}
     >
+      {/* Smooth Portal Exit Flash dissolving into Slide 1 */}
+      {portalExitFlash && (
+        <div
+          ref={portalVeilRef}
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-50"
+          style={{
+            background:
+              "radial-gradient(circle at 50% 50%, #FFFBEB 0%, #F5D99B 45%, #090B11 100%)",
+          }}
+        />
+      )}
+
       {/* Top Segmented Progress Bars & Adaptive Chrome (Light or Dark!) */}
       <header className="relative z-30 px-4 sm:px-6 pt-4 pb-2 max-w-4xl w-full mx-auto space-y-3">
         <div className="flex items-center gap-1.5">

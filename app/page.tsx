@@ -588,7 +588,7 @@ export default async function Home() {
       />
       {/* <HeroAnniversary isDriver={isDriver} /> */}
 
-      {/* Banner Promo Rewind 2026 (otomatis muncul mulai 28 Desember 2026 00:00 WIB) */}
+      {/* Banner Promo Rewind 2026 (otomatis muncul mulai 20 Desember 2026 00:00 WIB) */}
       {showRewind2026Banner && <RewindPromoBanner variant="home" />}
 
       {/* 2. ABOUT NISMARA SECTION */}

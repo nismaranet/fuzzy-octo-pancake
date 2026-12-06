@@ -43,7 +43,7 @@ export interface WebConfig {
   };
 }
 
-export const DEFAULT_REWIND_2026_RELEASE_AT = "2026-12-28T00:00:00+07:00";
+export const DEFAULT_REWIND_2026_RELEASE_AT = "2026-12-20T00:00:00+07:00";
 
 export const WEB_CONFIG_DB_KEY = "web_config";
 const REDIS_KEY = "config:web:v1";

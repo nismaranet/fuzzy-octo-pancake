@@ -8,7 +8,7 @@ interface Props {
 
 /**
  * Banner pengumuman Miles of Memories — Nismara Rewind 2026.
- * Hanya dirender oleh server page setelah jadwal rilis publik (28 Des 2026 00:00 WIB) tercapai.
+ * Hanya dirender oleh server page setelah jadwal rilis publik (20 Des 2026 00:00 WIB) tercapai.
  */
 export default function RewindPromoBanner({ variant = "home" }: Props) {
   const isHome = variant === "home";

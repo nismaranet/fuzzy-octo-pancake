@@ -1,9 +1,11 @@
 import clientPromise from "@/lib/mongodb";
 import { redis } from "@/lib/redis";
 
+// Periode pengumpulan data Rewind 2026: 1 Jan 2026 00:00 WIB s/d 19 Des 2026 23:59:59 WIB
+// Semua pekerjaan dan aktivitas mulai 20 Des 2026 00:00 WIB tidak dihitung di Rewind 2026
 const START_2026 = new Date("2026-01-01T00:00:00+07:00");
-const END_2026 = new Date("2027-01-01T00:00:00+07:00");
-const COLLECTIVE_CACHE_KEY = "rewind:2026:collective:v4";
+const END_2026 = new Date("2026-12-20T00:00:00+07:00");
+const COLLECTIVE_CACHE_KEY = "rewind:2026:collective:v5";
 const COLLECTIVE_TTL_SECONDS = 600;
 
 const MONTH_NAMES = [

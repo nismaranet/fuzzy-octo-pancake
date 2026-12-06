@@ -14,6 +14,7 @@ interface Props {
   motif: RewindBackdropMotif;
   lightMode?: boolean;
   paused?: boolean;
+  warpBoost?: boolean;
 }
 
 /**
@@ -30,13 +31,19 @@ export default function RewindLivingBackdrop({
   motif,
   lightMode = false,
   paused = false,
+  warpBoost = false,
 }: Props) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const pausedRef = useRef(paused);
+  const warpBoostRef = useRef(warpBoost);
 
   useEffect(() => {
     pausedRef.current = paused;
   }, [paused]);
+
+  useEffect(() => {
+    warpBoostRef.current = warpBoost;
+  }, [warpBoost]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -75,12 +82,12 @@ export default function RewindLivingBackdrop({
       hue: i % 3 === 0 ? "gold" : i % 3 === 1 ? "sky" : "rose",
     }));
 
-    // Highway stars/streaks radiating from vanishing point
-    const streaks = Array.from({ length: 34 }, () => ({
+    // Highway stars/streaks radiating from vanishing point (34 idle, up to 96 during time-tunnel warp)
+    const streaks = Array.from({ length: 96 }, (_, idx) => ({
       angle: Math.random() * Math.PI * 2,
       dist: Math.random(),
-      speed: 0.0025 + Math.random() * 0.0045,
-      warm: Math.random() > 0.35,
+      speed: 0.0025 + Math.random() * 0.0048,
+      warm: idx % 3 !== 2,
     }));
 
     // Constellation city nodes
@@ -93,61 +100,100 @@ export default function RewindLivingBackdrop({
     }));
 
     let lastNow = performance.now();
+    let warpLevel = 0;
 
     const draw = (now: number) => {
       const dt = Math.min(50, Math.max(0, now - lastNow));
       lastNow = now;
-      const speedScale = pausedRef.current ? 0.12 : 1;
+      const targetWarp = warpBoostRef.current ? 1 : 0;
+      warpLevel += (targetWarp - warpLevel) * Math.min(1, (dt / 1000) * (targetWarp ? 2.4 : 4));
+      const warpSq = warpLevel * warpLevel;
+      const speedScale = (pausedRef.current ? 0.12 : 1) * (1 + warpSq * 13);
       t += (dt / 1000) * speedScale;
 
       ctx.clearRect(0, 0, width, height);
 
       if (motif === "highway") {
-        // Perspective Autobahn Road Grid + Rushing Headlight Streaks
+        // Perspective Autobahn Road Grid + Time-Tunnel Warp Streaks
         const vpX = width * 0.5;
-        const vpY = height * 0.42;
+        const vpY = height * (0.42 + warpLevel * 0.08);
+        const maxDim = Math.max(width, height);
 
-        // Subtle perspective radial road lines
         ctx.save();
-        ctx.strokeStyle = "rgba(245, 197, 106, 0.09)";
-        ctx.lineWidth = 1;
+        // Subtle perspective radial road lines (brighten slightly during warp)
+        ctx.strokeStyle = `rgba(245, 197, 106, ${0.09 + warpLevel * 0.18})`;
+        ctx.lineWidth = 1 + warpLevel * 0.8;
         for (let i = -5; i <= 5; i++) {
           ctx.beginPath();
-          ctx.moveTo(vpX + i * 18, vpY);
-          ctx.lineTo(vpX + i * width * 0.26, height);
+          ctx.moveTo(vpX + i * (18 * (1 - warpLevel * 0.65)), vpY);
+          ctx.lineTo(vpX + i * width * (0.26 + warpLevel * 0.12), height);
           ctx.stroke();
         }
 
         // Moving horizontal highway distance markers
         for (let i = 0; i < 9; i++) {
-          const prog = ((t * 0.32 + i / 9) % 1);
+          const prog = (t * 0.32 + i / 9) % 1;
           const eased = prog * prog;
           const y = vpY + eased * (height - vpY);
-          ctx.strokeStyle = `rgba(56, 189, 248, ${eased * 0.14})`;
+          ctx.strokeStyle = `rgba(56, 189, 248, ${eased * (0.14 + warpLevel * 0.22)})`;
           ctx.beginPath();
           ctx.moveTo(0, y);
           ctx.lineTo(width, y);
           ctx.stroke();
         }
 
-        // Speed light streaks radiating out
-        for (const s of streaks) {
+        // Concentric Time-Tunnel Rings rushing past the camera during warp
+        if (warpLevel > 0.02) {
+          const ringCount = 10;
+          for (let i = 0; i < ringCount; i++) {
+            const prog = (t * 0.45 + i / ringCount) % 1;
+            const eased = Math.pow(prog, 2.35);
+            const r = 12 + eased * maxDim * 0.88;
+            const alpha = Math.sin(prog * Math.PI) * warpLevel * 0.48;
+            ctx.strokeStyle =
+              i % 2 === 0
+                ? `rgba(245, 217, 155, ${alpha})`
+                : `rgba(56, 189, 248, ${alpha * 0.8})`;
+            ctx.lineWidth = 1.2 + eased * 4.5 * warpLevel;
+            ctx.beginPath();
+            ctx.ellipse(vpX, vpY, r, r * 0.68, 0, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+
+          // Blooming golden-white portal core at the vanishing point
+          const coreRadius = maxDim * (0.12 + warpSq * 0.42);
+          const coreGrad = ctx.createRadialGradient(vpX, vpY, 0, vpX, vpY, coreRadius);
+          coreGrad.addColorStop(0, `rgba(255, 248, 224, ${Math.min(0.85, warpSq * 0.85)})`);
+          coreGrad.addColorStop(0.35, `rgba(245, 197, 106, ${warpSq * 0.42})`);
+          coreGrad.addColorStop(1, "rgba(245, 197, 106, 0)");
+          ctx.fillStyle = coreGrad;
+          ctx.beginPath();
+          ctx.arc(vpX, vpY, coreRadius, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Speed light streaks radiating out (34 idle -> 96 hyperspeed during warp)
+        const activeStreakCount = Math.floor(34 + warpLevel * 62);
+        const tailLen = 0.055 + warpSq * 0.28;
+        for (let i = 0; i < activeStreakCount; i++) {
+          const s = streaks[i];
           s.dist += s.speed * (dt / 16) * speedScale;
-          if (s.dist > 1) {
-            s.dist = 0.04;
+          if (s.dist > 1.15) {
+            s.dist = 0.02 + Math.random() * 0.06;
             s.angle = Math.random() * Math.PI * 2;
           }
-          const r1 = s.dist * Math.max(width, height) * 0.58;
-          const r2 = (s.dist + 0.055) * Math.max(width, height) * 0.58;
+          const r1 = s.dist * maxDim * 0.62;
+          const r2 = (s.dist + tailLen) * maxDim * 0.62;
           const x1 = vpX + Math.cos(s.angle) * r1;
           const y1 = vpY + Math.sin(s.angle) * r1;
           const x2 = vpX + Math.cos(s.angle) * r2;
           const y2 = vpY + Math.sin(s.angle) * r2;
-          const alpha = Math.sin(s.dist * Math.PI) * 0.45;
+          const alpha =
+            Math.sin(Math.min(1, s.dist) * Math.PI) * (0.45 + warpLevel * 0.5);
           ctx.strokeStyle = s.warm
-            ? `rgba(245, 197, 106, ${alpha})`
-            : `rgba(56, 189, 248, ${alpha * 0.85})`;
-          ctx.lineWidth = 1.2 + s.dist * 1.8;
+            ? `rgba(245, 210, 128, ${alpha})`
+            : `rgba(125, 211, 252, ${alpha * 0.9})`;
+          ctx.lineWidth = 1.2 + s.dist * (1.8 + warpLevel * 2.6);
           ctx.beginPath();
           ctx.moveTo(x1, y1);
           ctx.lineTo(x2, y2);

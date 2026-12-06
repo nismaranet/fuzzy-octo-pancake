@@ -229,3 +229,95 @@ export class RewindAudioPlayer {
     }
   }
 }
+
+/**
+ * Efek suara lorong waktu (sub-bass riser + sapuan angin + kilau chime)
+ * saat user menekan "Mulai Rewind" dan masuk ke transisi warp.
+ */
+export function playRewindWarpSound(volume = 0.22): void {
+  if (typeof window === "undefined") return;
+  const AudioCtx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!AudioCtx) return;
+
+  try {
+    const ctx = new AudioCtx();
+    if (ctx.state === "suspended") {
+      ctx.resume().catch(() => null);
+    }
+
+    const now = ctx.currentTime;
+    const duration = 1.25;
+
+    // 1. Deep sub-bass gravity pull riser
+    const subOsc = ctx.createOscillator();
+    subOsc.type = "sine";
+    subOsc.frequency.setValueAtTime(52, now);
+    subOsc.frequency.exponentialRampToValueAtTime(195, now + 0.95);
+    subOsc.frequency.exponentialRampToValueAtTime(84, now + duration);
+
+    const subGain = ctx.createGain();
+    subGain.gain.setValueAtTime(0.0001, now);
+    subGain.gain.linearRampToValueAtTime(volume * 0.72, now + 0.78);
+    subGain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+    subOsc.connect(subGain);
+    subGain.connect(ctx.destination);
+    subOsc.start(now);
+    subOsc.stop(now + duration + 0.04);
+
+    // 2. Sweeping filtered noise whoosh (air rushing through tunnel)
+    const bufferLen = Math.floor(ctx.sampleRate * duration);
+    const noiseBuf = ctx.createBuffer(1, bufferLen, ctx.sampleRate);
+    const data = noiseBuf.getChannelData(0);
+    for (let i = 0; i < bufferLen; i++) {
+      data[i] = Math.random() * 2 - 1;
+    }
+
+    const noise = ctx.createBufferSource();
+    noise.buffer = noiseBuf;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = "bandpass";
+    filter.Q.setValueAtTime(2.2, now);
+    filter.frequency.setValueAtTime(220, now);
+    filter.frequency.exponentialRampToValueAtTime(3400, now + 0.96);
+    filter.frequency.exponentialRampToValueAtTime(640, now + duration);
+
+    const noiseGain = ctx.createGain();
+    noiseGain.gain.setValueAtTime(0.0001, now);
+    noiseGain.gain.linearRampToValueAtTime(volume * 0.55, now + 0.82);
+    noiseGain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+    noise.connect(filter);
+    filter.connect(noiseGain);
+    noiseGain.connect(ctx.destination);
+    noise.start(now);
+    noise.stop(now + duration + 0.04);
+
+    // 3. Bright golden shimmer chord at tunnel portal flash
+    [523.25, 783.99, 1046.5].forEach((freq, idx) => {
+      const t0 = now + 0.72 + idx * 0.055;
+      const osc = ctx.createOscillator();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(freq, t0);
+
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.linearRampToValueAtTime(volume * 0.24, t0 + 0.06);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.68);
+
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(t0);
+      osc.stop(t0 + 0.72);
+    });
+
+    window.setTimeout(() => {
+      ctx.close().catch(() => null);
+    }, 1700);
+  } catch {
+    // Abaikan jika browser memblokir AudioContext
+  }
+}

@@ -412,7 +412,7 @@ export default function WebConfigClient({
 
   const isoToWibLocalInput = (iso: string) => {
     const d = new Date(iso);
-    if (Number.isNaN(d.getTime())) return "2026-12-28T00:00";
+    if (Number.isNaN(d.getTime())) return "2026-12-20T00:00";
     const wib = new Date(d.toLocaleString("en-US", { timeZone: "Asia/Jakarta" }));
     const y = wib.getFullYear();
     const m = String(wib.getMonth() + 1).padStart(2, "0");
@@ -890,7 +890,7 @@ export default function WebConfigClient({
                 className={inputClass}
               />
               <p className="text-xs text-muted-foreground">
-                Default: 28 Desember 2026, 00:00 WIB. Banner promo di beranda &amp; dashboard otomatis muncul setelah waktu ini.
+                Default: 20 Desember 2026, 00:00 WIB (data direkam 1 Jan - 19 Des 2026, 23:59 WIB). Banner promo di beranda &amp; dashboard otomatis muncul setelah waktu ini.
               </p>
             </div>
 

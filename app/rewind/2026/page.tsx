@@ -60,7 +60,7 @@ export default async function Rewind2026Page() {
   const isOwner = await isWebOwner(discordId);
   const isLive = isRewind2026PubliclyLive(webConfig);
 
-  // Rahasiakan data sepenuhnya sebelum jadwal rilis (28 Des 2026 00:00 WIB) untuk non-Owner
+  // Rahasiakan data sepenuhnya sebelum jadwal rilis (20 Des 2026 00:00 WIB) untuk non-Owner
   if (!isLive && !isOwner) {
     return (
       <RewindLockedTeaser

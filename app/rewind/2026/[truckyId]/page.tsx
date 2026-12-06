@@ -32,7 +32,7 @@ export async function generateMetadata({
     return {
       title: "Miles of Memories - Rewind 2026",
       description:
-        "Kilas balik perjalanan 2026 Nismara Transport akan segera dibuka pada 28 Desember 2026.",
+        "Kilas balik perjalanan 2026 Nismara Transport akan segera dibuka pada 20 Desember 2026.",
     };
   }
 
