@@ -6,6 +6,23 @@ Format berkas ini mengacu pada [Keep a Changelog](https://keepachangelog.com/id/
 
 ---
 
+## [1.7.0] - 2026-12-07
+
+### Added
+- **Sistem Arsip Eks-Member Permanen (`lib/models/PastMember.ts`, `lib/pastMembers.ts`, `/api/manage/past-members`):**
+  - Menyimpan snapshot permanen identitas dan riwayat pengemudi (`discordId`, `truckyId`, `steamId`, performa, saldo, penalti, dan status keluar/hold/purge) secara otomatis pada saat akun masuk Hold 90 Hari, pulih kembali, dihapus otomatis lewat cron, maupun dihapus penuh lewat purge.
+  - Menambahkan API manajemen arsip eks-member lengkap dengan pencarian lintas identitas dan pembaruan catatan staff.
+- **Panel Manajemen & Log Audit Account Hold 90 Hari (`/dashboard/manage/account-holds`, `/api/manage/users/[discordId]/hold`):**
+  - Menyediakan halaman manajemen khusus staff untuk memantau akun yang sedang berada dalam masa tahan data 90 hari, melihat riwayat audit perubahan status (masuk hold, pemulihan, penghapusan), serta memperbarui alur notifikasi email otomatis (`lib/email.ts`).
+
+### Changed
+- **Penyaringan Driver Aktif pada Halaman Publik & Statistik (`lib/activeDrivers.ts`, `app/page.tsx`, `app/drivers/page.tsx`, `lib/publicStatistics.ts`):**
+  - Mengecualikan akun non-driver dan akun dalam status Hold 90 Hari dari daftar pengemudi publik, halaman beranda, dan metrik statistik utama agar angka roster selalu akurat.
+- **Integrasi Shortcut Navigasi Manajemen (`components/DashboardSidebar.tsx`, `app/dashboard/manage/page.tsx`, `app/dashboard/manage/data/users/page.tsx`):**
+  - Menambahkan menu dan pintasan langsung menuju halaman manajemen Account Hold 90 Hari di sidebar dan portal manajemen.
+
+---
+
 ## [1.5.3] - 2026-11-26
 
 ### Added
