@@ -182,3 +182,145 @@ export function playSantaChimeSound(volume = 0.18): void {
     osc.stop(start + 0.55);
   });
 }
+
+/**
+ * Efek suara zip + gemerincing lonceng singkat saat kereta Santa menghindar.
+ */
+export function playSantaDodgeSound(volume = 0.16): void {
+  const ctx = getAudioContext();
+  if (!ctx || ctx.state !== "running") return;
+
+  const now = ctx.currentTime;
+
+  // Quick playful rising swoop
+  const osc = ctx.createOscillator();
+  osc.type = "sine";
+  osc.frequency.setValueAtTime(520, now);
+  osc.frequency.exponentialRampToValueAtTime(1180, now + 0.14);
+
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(0.0001, now);
+  gain.gain.linearRampToValueAtTime(volume * 0.45, now + 0.02);
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.18);
+
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+  osc.start(now);
+  osc.stop(now + 0.2);
+
+  // Two bright sleigh-bell pings
+  [1318.51, 1760].forEach((freq, idx) => {
+    const start = now + 0.04 + idx * 0.055;
+    const bell = ctx.createOscillator();
+    bell.type = "triangle";
+    bell.frequency.setValueAtTime(freq, start);
+
+    const bGain = ctx.createGain();
+    bGain.gain.setValueAtTime(0.0001, start);
+    bGain.gain.linearRampToValueAtTime(volume * 0.38, start + 0.01);
+    bGain.gain.exponentialRampToValueAtTime(0.0001, start + 0.24);
+
+    bell.connect(bGain);
+    bGain.connect(ctx.destination);
+    bell.start(start);
+    bell.stop(start + 0.26);
+  });
+}
+
+/**
+ * Bunyi ketukan/tegangan bernada naik saat driver menahan kotak kado Santa.
+ */
+export function playGiftHoldTickSound(progress: number, volume = 0.13): void {
+  const ctx = getAudioContext();
+  if (!ctx || ctx.state !== "running") return;
+
+  const clamped = Math.max(0, Math.min(1, progress));
+  const now = ctx.currentTime;
+  const freq = 420 + clamped * 580;
+
+  const osc = ctx.createOscillator();
+  osc.type = "triangle";
+  osc.frequency.setValueAtTime(freq, now);
+  osc.frequency.exponentialRampToValueAtTime(freq * 1.12, now + 0.055);
+
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(0.0001, now);
+  gain.gain.linearRampToValueAtTime(volume * (0.45 + clamped * 0.45), now + 0.008);
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.09);
+
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+  osc.start(now);
+  osc.stop(now + 0.1);
+}
+
+/**
+ * Efek letupan pita + fanfare selebrasi saat kotak kado Santa terbuka.
+ */
+export function playGiftUnwrapSound(
+  tier: "common" | "uncommon" | "rare" | "epic" | "jackpot",
+  volume = 0.22
+): void {
+  const ctx = getAudioContext();
+  if (!ctx || ctx.state !== "running") return;
+
+  const now = ctx.currentTime;
+
+  // 1. Crisp ribbon pop (bass thump + brief noise snap)
+  const popOsc = ctx.createOscillator();
+  popOsc.type = "sine";
+  popOsc.frequency.setValueAtTime(220, now);
+  popOsc.frequency.exponentialRampToValueAtTime(58, now + 0.14);
+
+  const popGain = ctx.createGain();
+  popGain.gain.setValueAtTime(volume * 0.75, now);
+  popGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
+
+  popOsc.connect(popGain);
+  popGain.connect(ctx.destination);
+  popOsc.start(now);
+  popOsc.stop(now + 0.18);
+
+  const snap = ctx.createBufferSource();
+  snap.buffer = getNoiseBuffer(ctx);
+  const hp = ctx.createBiquadFilter();
+  hp.type = "highpass";
+  hp.frequency.setValueAtTime(1600, now);
+
+  const snapGain = ctx.createGain();
+  snapGain.gain.setValueAtTime(volume * 0.42, now);
+  snapGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.08);
+
+  snap.connect(hp);
+  hp.connect(snapGain);
+  snapGain.connect(ctx.destination);
+  snap.start(now, 0, 0.09);
+
+  // 2. Celebratory chord arpeggio scaled by rarity tier
+  const notes =
+    tier === "jackpot"
+      ? [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98, 2093.0]
+      : tier === "epic" || tier === "rare"
+        ? [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98]
+        : [523.25, 659.25, 783.99, 1046.5];
+
+  const stepSec = tier === "jackpot" ? 0.058 : 0.068;
+  const sustainSec = tier === "jackpot" ? 0.9 : tier === "epic" ? 0.75 : 0.56;
+
+  notes.forEach((freq, idx) => {
+    const start = now + 0.04 + idx * stepSec;
+    const osc = ctx.createOscillator();
+    osc.type = idx >= notes.length - 2 ? "sine" : "triangle";
+    osc.frequency.setValueAtTime(freq, start);
+
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, start);
+    g.gain.linearRampToValueAtTime(volume * 0.48, start + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.0001, start + sustainSec);
+
+    osc.connect(g);
+    g.connect(ctx.destination);
+    osc.start(start);
+    osc.stop(start + sustainSec + 0.04);
+  });
+}

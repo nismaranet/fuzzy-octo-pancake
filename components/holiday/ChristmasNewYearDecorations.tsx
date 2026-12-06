@@ -24,6 +24,10 @@ export default function ChristmasNewYearDecorations({
   const [fireworksSignal, setFireworksSignal] = useState(0);
   const [fireworksRunning, setFireworksRunning] = useState(false);
   const [summonSantaSignal, setSummonSantaSignal] = useState(0);
+  const [devSantaPreview, setDevSantaPreview] = useState<{
+    active: boolean;
+    tier: string | null;
+  }>({ active: false, tier: null });
   const [santaStatus, setSantaStatus] = useState<SantaStatus>({
     loaded: false,
     active: false,
@@ -41,6 +45,16 @@ export default function ChristmasNewYearDecorations({
       if (window.localStorage.getItem(SOUND_STORAGE_KEY) === "0") setSoundEnabled(false);
     } catch {
       // Abaikan jika storage tidak tersedia
+    }
+
+    if (process.env.NODE_ENV === "development") {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("santaTest") === "1") {
+        setDevSantaPreview({
+          active: true,
+          tier: params.get("tier"),
+        });
+      }
     }
   }, []);
 
@@ -114,20 +128,36 @@ export default function ChristmasNewYearDecorations({
     setSummonSantaSignal((prev) => prev + 1);
   }, []);
 
-  if (!mounted || !enabled) {
+  const isDevPreview = process.env.NODE_ENV === "development" && devSantaPreview.active;
+
+  if (!mounted || (!enabled && !isDevPreview)) {
     return null;
   }
 
+  const effectiveSantaStatus: SantaStatus = isDevPreview
+    ? {
+        loaded: true,
+        active: true,
+        inClaimWindow: true,
+        isLoggedIn: true,
+        isDriver: true,
+        eligible: true,
+        claimedToday: false,
+      }
+    : santaStatus;
+
   return (
     <>
-      <WinterGarland />
-      <WinterCornerSprigs onTriggerFireworks={handleTriggerFireworks} />
-      <WinterSnowCanvas active={snowEnabled} />
-      {santaStatus.loaded && santaStatus.inClaimWindow && (
+      {enabled && <WinterGarland />}
+      {enabled && <WinterCornerSprigs onTriggerFireworks={handleTriggerFireworks} />}
+      {enabled && <WinterSnowCanvas active={snowEnabled} />}
+      {(isDevPreview || (santaStatus.loaded && santaStatus.inClaimWindow)) && (
         <FlyingSantaSleigh
-          status={santaStatus}
+          status={effectiveSantaStatus}
           summonSignal={summonSantaSignal}
           soundEnabled={soundEnabled}
+          previewMode={isDevPreview}
+          previewTier={devSantaPreview.tier}
           onStatusChange={handleSantaStatusChange}
           onTriggerFireworks={handleTriggerFireworks}
         />
@@ -137,16 +167,18 @@ export default function ChristmasNewYearDecorations({
         soundEnabled={soundEnabled}
         onComplete={handleFireworksComplete}
       />
-      <WinterDispatchWidget
-        snowEnabled={snowEnabled}
-        onToggleSnow={handleToggleSnow}
-        soundEnabled={soundEnabled}
-        onToggleSound={handleToggleSound}
-        fireworksRunning={fireworksRunning}
-        onTriggerFireworks={handleTriggerFireworks}
-        santaStatus={santaStatus}
-        onSummonSanta={handleSummonSanta}
-      />
+      {(enabled || isDevPreview) && (
+        <WinterDispatchWidget
+          snowEnabled={snowEnabled}
+          onToggleSnow={handleToggleSnow}
+          soundEnabled={soundEnabled}
+          onToggleSound={handleToggleSound}
+          fireworksRunning={fireworksRunning}
+          onTriggerFireworks={handleTriggerFireworks}
+          santaStatus={effectiveSantaStatus}
+          onSummonSanta={handleSummonSanta}
+        />
+      )}
     </>
   );
 }

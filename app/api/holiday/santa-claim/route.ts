@@ -18,7 +18,7 @@ interface SantaRewardDef {
   id: string;
   weight: number; // Total across all items = 1000 (100.0%)
   tier: RewardTier;
-  kind: "NC" | "FUEL" | "VOUCHER";
+  kind: "NC" | "FUEL" | "SAFEBOX_TICKET" | "VOUCHER";
   label: string;
   detail: string;
   amount?: number;
@@ -27,17 +27,18 @@ interface SantaRewardDef {
     description: string;
     category: "FLEET_MAINTENANCE" | "FLEET_BUY" | "NC_BOOSTER";
     discountValue: number;
+    maxDiscount?: number;
     durationHours?: number;
     expiresInDays: number;
   };
 }
 
 // Total weight = 1000 (100.0%)
-// Hadiah umum kecil (500-1.000 NC & 150 L Fuel = 71%), menengah = 25%, epic 5.000 NC = 2%, jackpot = 2% (0.8% + 0.7% + 0.5%)
+// Common = 62%, Uncommon = 22.5%, Rare = 10%, Epic = 3.5%, Jackpot = 2% (0.8% + 0.7% + 0.5%)
 const SANTA_LOOT_TABLE: SantaRewardDef[] = [
   {
     id: "nc_500",
-    weight: 260,
+    weight: 210,
     tier: "common",
     kind: "NC",
     amount: 500,
@@ -46,7 +47,7 @@ const SANTA_LOOT_TABLE: SantaRewardDef[] = [
   },
   {
     id: "nc_750",
-    weight: 180,
+    weight: 150,
     tier: "common",
     kind: "NC",
     amount: 750,
@@ -55,7 +56,7 @@ const SANTA_LOOT_TABLE: SantaRewardDef[] = [
   },
   {
     id: "nc_1000",
-    weight: 140,
+    weight: 120,
     tier: "common",
     kind: "NC",
     amount: 1000,
@@ -64,7 +65,7 @@ const SANTA_LOOT_TABLE: SantaRewardDef[] = [
   },
   {
     id: "fuel_150",
-    weight: 130,
+    weight: 95,
     tier: "common",
     kind: "FUEL",
     amount: 150,
@@ -72,8 +73,17 @@ const SANTA_LOOT_TABLE: SantaRewardDef[] = [
     detail: "Stok solar tambahan langsung diisi ke tangki garasimu.",
   },
   {
+    id: "safebox_1",
+    weight: 45,
+    tier: "common",
+    kind: "SAFEBOX_TICKET",
+    amount: 1,
+    label: "1 Tiket Safebox",
+    detail: "Tambahan 1 tiket penghapus penalti langsung masuk ke Safebox garasimu.",
+  },
+  {
     id: "fuel_300",
-    weight: 75,
+    weight: 65,
     tier: "uncommon",
     kind: "FUEL",
     amount: 300,
@@ -82,7 +92,7 @@ const SANTA_LOOT_TABLE: SantaRewardDef[] = [
   },
   {
     id: "nc_2000",
-    weight: 65,
+    weight: 55,
     tier: "uncommon",
     kind: "NC",
     amount: 2000,
@@ -103,6 +113,24 @@ const SANTA_LOOT_TABLE: SantaRewardDef[] = [
       discountValue: 25,
       expiresInDays: 30,
     },
+  },
+  {
+    id: "safebox_2",
+    weight: 35,
+    tier: "uncommon",
+    kind: "SAFEBOX_TICKET",
+    amount: 2,
+    label: "2 Tiket Safebox",
+    detail: "Tambahan 2 tiket penghapus penalti langsung disimpan di Safebox garasimu.",
+  },
+  {
+    id: "safebox_3",
+    weight: 20,
+    tier: "uncommon",
+    kind: "SAFEBOX_TICKET",
+    amount: 3,
+    label: "3 Tiket Safebox",
+    detail: "Tambahan 3 tiket penghapus penalti langsung disimpan di Safebox garasimu.",
   },
   {
     id: "vch_booster_50_2h",
@@ -136,13 +164,47 @@ const SANTA_LOOT_TABLE: SantaRewardDef[] = [
     },
   },
   {
+    id: "vch_fleet_50_cap20k",
+    weight: 25,
+    tier: "rare",
+    kind: "VOUCHER",
+    label: "Voucher Diskon Beli Fleet 50% (Maks. 20.000 NC)",
+    detail: "Potongan harga 50% hingga 20.000 NC saat membeli armada baru di Fleet Store.",
+    voucher: {
+      title: "Santa Gift: Diskon Beli Fleet 50% (Maks. 20.000 NC)",
+      description: "Hadiah harian Santa Natal & Tahun Baru: diskon 50% pembelian armada baru dengan potongan maksimal 20.000 NC.",
+      category: "FLEET_BUY",
+      discountValue: 50,
+      maxDiscount: 20000,
+      expiresInDays: 30,
+    },
+  },
+  {
+    id: "safebox_4",
+    weight: 15,
+    tier: "rare",
+    kind: "SAFEBOX_TICKET",
+    amount: 4,
+    label: "4 Tiket Safebox",
+    detail: "Hadiah langka: 4 tiket penghapus penalti langsung masuk ke Safebox garasimu.",
+  },
+  {
     id: "nc_5000",
-    weight: 20,
+    weight: 25,
     tier: "epic",
     kind: "NC",
     amount: 5000,
     label: "5.000,00 NC",
     detail: "Kado Nismara Coin terbesar dari kereta Santa hari ini.",
+  },
+  {
+    id: "safebox_5",
+    weight: 10,
+    tier: "epic",
+    kind: "SAFEBOX_TICKET",
+    amount: 5,
+    label: "5 Tiket Safebox",
+    detail: "Hadiah epik: 5 tiket penghapus penalti langsung masuk ke Safebox garasimu.",
   },
   {
     id: "vch_service_100",
@@ -180,13 +242,14 @@ const SANTA_LOOT_TABLE: SantaRewardDef[] = [
     weight: 5,
     tier: "jackpot",
     kind: "VOUCHER",
-    label: "Jackpot: Diskon Beli Fleet 50%",
-    detail: "Hadiah super langka! Potongan setengah harga (50%) untuk beli armada baru.",
+    label: "Jackpot: Diskon Beli Fleet 50% (Tanpa Batas)",
+    detail: "Hadiah super langka! Potongan setengah harga (50%) tanpa batas maksimal untuk beli armada baru.",
     voucher: {
-      title: "Santa Jackpot: Diskon Beli Fleet 50%",
-      description: "Hadiah super langka Santa Natal & Tahun Baru: diskon 50% pembelian armada baru.",
+      title: "Santa Jackpot: Diskon Beli Fleet 50% (Tanpa Batas)",
+      description: "Hadiah super langka Santa Natal & Tahun Baru: diskon 50% pembelian armada baru tanpa batas maksimal potongan.",
       category: "FLEET_BUY",
       discountValue: 50,
+      maxDiscount: 0,
       expiresInDays: 45,
     },
   },
@@ -286,7 +349,67 @@ export async function GET() {
   }
 }
 
-export async function POST() {
+export async function POST(req: Request) {
+  // Dev-only dry-run preview (100% mati & tidak bisa diakses di production)
+  if (process.env.NODE_ENV === "development") {
+    const url = new URL(req.url);
+    if (url.searchParams.get("preview") === "1") {
+      const requestedTier = url.searchParams.get("tier") as RewardTier | null;
+      const validTiers: RewardTier[] = ["common", "uncommon", "rare", "epic", "jackpot"];
+      const pool =
+        requestedTier && validTiers.includes(requestedTier)
+          ? SANTA_LOOT_TABLE.filter((item) => item.tier === requestedTier)
+          : SANTA_LOOT_TABLE;
+
+      const totalWeight = pool.reduce((acc, item) => acc + item.weight, 0);
+      let cursor = crypto.randomInt(0, totalWeight);
+      let reward = pool[0];
+      for (const item of pool) {
+        if (cursor < item.weight) {
+          reward = item;
+          break;
+        }
+        cursor -= item.weight;
+      }
+
+      const voucherCode =
+        reward.kind === "VOUCHER"
+          ? `VCH-SNT-DEMO${crypto.randomBytes(1).toString("hex").toUpperCase()}`
+          : null;
+      const destinationHref =
+        reward.kind === "NC"
+          ? "/dashboard/currency"
+          : reward.kind === "FUEL" || reward.kind === "SAFEBOX_TICKET"
+            ? "/dashboard/garage"
+            : "/dashboard/vouchers";
+      const destinationLabel =
+        reward.kind === "NC"
+          ? "Lihat Dompet NC"
+          : reward.kind === "FUEL"
+            ? "Lihat Garasi"
+            : reward.kind === "SAFEBOX_TICKET"
+              ? "Lihat Safebox Garasi"
+              : "Buka My Vouchers";
+
+      return jsonNoCache({
+        success: true,
+        isPreview: true,
+        todayWib: getWibDateParts(new Date()).key,
+        reward: {
+          id: reward.id,
+          tier: reward.tier,
+          kind: reward.kind,
+          label: reward.label,
+          detail: reward.detail,
+          amount: reward.amount || null,
+          voucherCode,
+          destinationHref,
+          destinationLabel,
+        },
+      });
+    }
+  }
+
   let isGateLocked = false;
   let lockedDiscordId = "";
   let prevLastDate: string | null = null;
@@ -443,6 +566,37 @@ export async function POST() {
 
       destinationHref = "/dashboard/garage";
       destinationLabel = "Lihat Garasi";
+    } else if (reward.kind === "SAFEBOX_TICKET" && reward.amount) {
+      const nextPaymentDate = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+      await db.collection("garages").updateOne(
+        { discordId },
+        {
+          $inc: { safeboxStock: reward.amount },
+          $setOnInsert: {
+            userId: user._id,
+            discordId,
+            fleetSlot: 1,
+            fleetSlotUsed: 0,
+            fleetSlotLevel: 1,
+            safeboxLevel: 1,
+            fuelStock: 0,
+            fuelCapacity: 2000,
+            fuelTankLevel: 1,
+            operational_cost: 0,
+            fleet_operational_cost: 0,
+            fuel_operational_cost: 0,
+            safebox_operational_cost: 0,
+            next_payment_date: nextPaymentDate,
+            mechanics: { umum: null, ban: null, mesin: null },
+            status: "operational",
+            createdAt: now,
+          },
+        },
+        { upsert: true }
+      );
+
+      destinationHref = "/dashboard/garage";
+      destinationLabel = "Lihat Safebox Garasi";
     } else if (reward.kind === "VOUCHER" && reward.voucher) {
       const created = await grantVoucher({
         userId: user._id.toString(),
@@ -453,6 +607,7 @@ export async function POST() {
         category: reward.voucher.category,
         discountType: "percentage",
         discountValue: reward.voucher.discountValue,
+        maxDiscount: reward.voucher.maxDiscount || 0,
         durationHours: reward.voucher.durationHours || 0,
         source: "SANTA_DAILY_GIFT",
         expiresInDays: reward.voucher.expiresInDays,
