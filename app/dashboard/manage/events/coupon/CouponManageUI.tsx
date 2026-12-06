@@ -1,12 +1,14 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useSession } from "next-auth/react";
 import {
   Plus,
   Ticket,
   Coins,
-  ShieldAlert,
+  ShieldCheck,
   Calendar,
   Clock,
   ExternalLink,
@@ -14,45 +16,388 @@ import {
   Trash2,
   PowerOff,
   Search,
-  Layers,
-  LayoutGrid,
-  Table as TableIcon,
-  Sparkles,
   Upload,
   X,
-  CheckCircle2,
   Copy,
   Check,
-  Timer,
-  History,
   Users,
-  Award,
+  Gift,
+  Target,
+  Fuel,
+  Shuffle,
+  Loader2,
 } from "lucide-react";
 import { compressImageToWebP } from "@/lib/imageUtils";
-import { useSession } from "next-auth/react";
 import { showAlert, showConfirm } from "@/lib/dialog";
+import { formatWIBDateTimeLocal } from "@/lib/utils";
 import {
   createCouponAction,
   updateCouponAction,
   closeCouponAction,
   deleteCouponAction,
 } from "@/app/actions/couponActions";
+import {
+  type CouponMaxDiscountOption,
+  type CouponQuestConfig,
+  type CouponQuestType,
+  type CouponRewardPoolItem,
+  type CouponType,
+  type CouponVoucherCategory,
+  type CouponVoucherConfig,
+  COUPON_QUEST_TYPE_LABELS,
+  COUPON_TYPE_LABELS,
+  VOUCHER_CATEGORY_LABELS,
+  formatPoolItemSummary,
+  getCouponRewardSummary,
+} from "@/lib/couponShared";
+
+function createDefaultVoucherConfig(
+  category: CouponVoucherCategory = "NC_BOOSTER"
+): CouponVoucherConfig {
+  if (category === "FLEET_BUY") {
+    return {
+      category: "FLEET_BUY",
+      title: "",
+      description: "",
+      discountType: "percentage",
+      minValue: 25,
+      maxValue: 50,
+      valueStep: 5,
+      minDurationHours: 0,
+      maxDurationHours: 0,
+      maxDiscountOptions: [
+        { value: 50000, weight: 80 },
+        { value: 0, weight: 20 },
+      ],
+      expiresInDays: 30,
+    };
+  }
+  return {
+    category,
+    title: "",
+    description: "",
+    discountType: "percentage",
+    minValue: 10,
+    maxValue: 30,
+    valueStep: 5,
+    minDurationHours: category === "NC_BOOSTER" ? 2 : 0,
+    maxDurationHours: category === "NC_BOOSTER" ? 4 : 0,
+    maxDiscountOptions: [],
+    expiresInDays: 30,
+  };
+}
+
+function VoucherConfigEditor({
+  value,
+  onChange,
+  compact = false,
+}: {
+  value: CouponVoucherConfig;
+  onChange: (next: CouponVoucherConfig) => void;
+  compact?: boolean;
+}) {
+  const isBooster = value.category === "NC_BOOSTER";
+  const isPercentage = isBooster || value.discountType === "percentage";
+  const maxOpts: CouponMaxDiscountOption[] = Array.isArray(value.maxDiscountOptions)
+    ? value.maxDiscountOptions
+    : [];
+  const totalOptWeight = maxOpts.reduce(
+    (sum, o) => sum + Math.max(0, Number(o.weight || 0)),
+    0
+  );
+
+  const updateMaxOpt = (idx: number, patch: Partial<CouponMaxDiscountOption>) => {
+    const next = maxOpts.map((opt, i) => (i === idx ? { ...opt, ...patch } : opt));
+    onChange({ ...value, maxDiscountOptions: next });
+  };
+
+  return (
+    <div
+      className={`space-y-3 rounded-xl border border-border bg-background/60 ${
+        compact ? "p-3.5" : "p-4"
+      }`}
+    >
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="space-y-1">
+          <label className="text-xs font-medium text-foreground block">
+            Kategori Voucher
+          </label>
+          <select
+            value={value.category}
+            onChange={(e) => {
+              const cat = e.target.value as CouponVoucherCategory;
+              onChange({
+                ...value,
+                category: cat,
+                discountType: cat === "NC_BOOSTER" ? "percentage" : value.discountType,
+                minDurationHours:
+                  cat === "NC_BOOSTER" ? Math.max(1, value.minDurationHours || 2) : 0,
+                maxDurationHours:
+                  cat === "NC_BOOSTER" ? Math.max(1, value.maxDurationHours || 3) : 0,
+              });
+            }}
+            className="w-full min-h-[40px] rounded-lg border border-input bg-card px-3 py-2 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring"
+          >
+            {(Object.keys(VOUCHER_CATEGORY_LABELS) as CouponVoucherCategory[]).map(
+              (cat) => (
+                <option key={cat} value={cat} className="bg-card">
+                  {VOUCHER_CATEGORY_LABELS[cat]}
+                </option>
+              )
+            )}
+          </select>
+        </div>
+
+        <div className="space-y-1">
+          <label className="text-xs font-medium text-foreground block">
+            Masa Berlaku Voucher (Hari)
+          </label>
+          <input
+            type="number"
+            min={1}
+            max={365}
+            value={value.expiresInDays}
+            onChange={(e) =>
+              onChange({
+                ...value,
+                expiresInDays: Math.max(1, Number(e.target.value || 30)),
+              })
+            }
+            className="w-full min-h-[40px] rounded-lg border border-input bg-card px-3 py-2 text-sm font-mono tabular-nums text-foreground outline-none focus:ring-2 focus:ring-ring"
+          />
+        </div>
+      </div>
+
+      {/* Rentang Nilai Diskon / Boost */}
+      <div className="grid grid-cols-3 gap-2.5">
+        <div className="space-y-1">
+          <label className="text-xs font-medium text-muted-foreground block">
+            {isBooster ? "Min Boost (%)" : isPercentage ? "Min Diskon (%)" : "Min Potongan (NC)"}
+          </label>
+          <input
+            type="number"
+            min={1}
+            max={isPercentage ? 100 : 1000000}
+            value={value.minValue}
+            onChange={(e) =>
+              onChange({ ...value, minValue: Math.max(1, Number(e.target.value || 0)) })
+            }
+            className="w-full min-h-[40px] rounded-lg border border-input bg-card px-3 py-2 text-sm font-mono tabular-nums text-foreground outline-none focus:ring-2 focus:ring-ring"
+          />
+        </div>
+        <div className="space-y-1">
+          <label className="text-xs font-medium text-muted-foreground block">
+            {isBooster ? "Max Boost (%)" : isPercentage ? "Max Diskon (%)" : "Max Potongan (NC)"}
+          </label>
+          <input
+            type="number"
+            min={1}
+            max={isPercentage ? 100 : 1000000}
+            value={value.maxValue}
+            onChange={(e) =>
+              onChange({ ...value, maxValue: Math.max(1, Number(e.target.value || 0)) })
+            }
+            className="w-full min-h-[40px] rounded-lg border border-input bg-card px-3 py-2 text-sm font-mono tabular-nums text-foreground outline-none focus:ring-2 focus:ring-ring"
+          />
+        </div>
+        <div className="space-y-1">
+          <label className="text-xs font-medium text-muted-foreground block">
+            Kelipatan Acak
+          </label>
+          <input
+            type="number"
+            min={1}
+            value={value.valueStep || (isPercentage ? 5 : 1000)}
+            onChange={(e) =>
+              onChange({
+                ...value,
+                valueStep: Math.max(1, Number(e.target.value || 1)),
+              })
+            }
+            className="w-full min-h-[40px] rounded-lg border border-input bg-card px-3 py-2 text-sm font-mono tabular-nums text-foreground outline-none focus:ring-2 focus:ring-ring"
+          />
+        </div>
+      </div>
+
+      {/* Durasi Khusus NC Booster */}
+      {isBooster && (
+        <div className="grid grid-cols-2 gap-2.5">
+          <div className="space-y-1">
+            <label className="text-xs font-medium text-muted-foreground block">
+              Min Durasi Boost (Jam)
+            </label>
+            <input
+              type="number"
+              min={1}
+              max={168}
+              value={value.minDurationHours || 2}
+              onChange={(e) => {
+                const minH = Math.max(1, Number(e.target.value || 1));
+                onChange({
+                  ...value,
+                  minDurationHours: minH,
+                  maxDurationHours: Math.max(minH, value.maxDurationHours || minH),
+                });
+              }}
+              className="w-full min-h-[40px] rounded-lg border border-input bg-card px-3 py-2 text-sm font-mono tabular-nums text-foreground outline-none focus:ring-2 focus:ring-ring"
+            />
+          </div>
+          <div className="space-y-1">
+            <label className="text-xs font-medium text-muted-foreground block">
+              Max Durasi Boost (Jam)
+            </label>
+            <input
+              type="number"
+              min={1}
+              max={168}
+              value={value.maxDurationHours || value.minDurationHours || 2}
+              onChange={(e) =>
+                onChange({
+                  ...value,
+                  maxDurationHours: Math.max(
+                    value.minDurationHours || 1,
+                    Number(e.target.value || 1)
+                  ),
+                })
+              }
+              className="w-full min-h-[40px] rounded-lg border border-input bg-card px-3 py-2 text-sm font-mono tabular-nums text-foreground outline-none focus:ring-2 focus:ring-ring"
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Opsi Max Discount Acak (khusus voucher persentase non-booster) */}
+      {!isBooster && isPercentage && (
+        <div className="space-y-2.5 pt-2 border-t border-border">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-xs font-semibold text-foreground">
+                Opsi Batas Maksimal Potongan (Max Discount Acak)
+              </p>
+              <p className="text-[11px] text-muted-foreground">
+                Isi 0 untuk Tanpa Batas (Unlimited). Kosongkan jika semua tanpa batas.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  onChange({
+                    ...value,
+                    maxDiscountOptions: [
+                      { value: 50000, weight: 80 },
+                      { value: 0, weight: 20 },
+                    ],
+                  })
+                }
+                className="px-2.5 py-1 rounded-md border border-border bg-muted hover:bg-accent text-[11px] font-medium text-foreground cursor-pointer"
+              >
+                Preset 50rb / Unlimited
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  onChange({
+                    ...value,
+                    maxDiscountOptions: [
+                      ...maxOpts,
+                      { value: 20000, weight: 50 },
+                    ],
+                  })
+                }
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-primary/15 border border-primary/30 text-primary text-[11px] font-semibold hover:bg-primary/25 cursor-pointer"
+              >
+                <Plus className="w-3 h-3" /> Opsi
+              </button>
+            </div>
+          </div>
+
+          {maxOpts.length > 0 && (
+            <div className="space-y-2">
+              {maxOpts.map((opt, idx) => {
+                const pct =
+                  totalOptWeight > 0
+                    ? ((Math.max(0, Number(opt.weight || 0)) / totalOptWeight) * 100).toFixed(1)
+                    : "0";
+                return (
+                  <div
+                    key={idx}
+                    className="grid grid-cols-12 gap-2 items-center rounded-lg border border-border bg-card/70 p-2"
+                  >
+                    <div className="col-span-6">
+                      <label className="text-[10px] text-muted-foreground block">
+                        Max Discount (0 = Tanpa Batas)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        step={5000}
+                        value={opt.value}
+                        onChange={(e) =>
+                          updateMaxOpt(idx, {
+                            value: Math.max(0, Number(e.target.value || 0)),
+                          })
+                        }
+                        className="w-full rounded-md border border-input bg-background px-2.5 py-1.5 text-xs font-mono tabular-nums text-foreground"
+                      />
+                    </div>
+                    <div className="col-span-4">
+                      <label className="text-[10px] text-muted-foreground block">
+                        Bobot ({pct}%)
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        value={opt.weight}
+                        onChange={(e) =>
+                          updateMaxOpt(idx, {
+                            weight: Math.max(1, Number(e.target.value || 1)),
+                          })
+                        }
+                        className="w-full rounded-md border border-input bg-background px-2.5 py-1.5 text-xs font-mono tabular-nums text-foreground"
+                      />
+                    </div>
+                    <div className="col-span-2 flex justify-end pt-3">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onChange({
+                            ...value,
+                            maxDiscountOptions: maxOpts.filter((_, i) => i !== idx),
+                          })
+                        }
+                        aria-label="Hapus opsi maxDiscount"
+                        className="p-1.5 rounded-md text-muted-foreground hover:text-destructive hover:bg-destructive/10 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function CouponManageUI({
   initialCoupons = [],
 }: {
   initialCoupons: any[];
 }) {
+  const router = useRouter();
   const { data: session } = useSession();
-  const [coupons, setConvoys] = useState<any[]>(initialCoupons);
+  const [coupons, setCoupons] = useState<any[]>(initialCoupons);
   const [mounted, setMounted] = useState(false);
   const [activeTab, setActiveTab] = useState<"all" | "active" | "scheduled" | "history">("all");
-  const [typeFilter, setTypeFilter] = useState<"all" | "NC" | "PENALTY_TICKET">("all");
+  const [typeFilter, setTypeFilter] = useState<"all" | CouponType>("all");
   const [search, setSearch] = useState("");
-  const [viewMode, setViewMode] = useState<"grid" | "table">("grid");
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
 
-  // Form Modal State
+  // Modal state
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isEditMode, setIsEditMode] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -60,47 +405,69 @@ export default function CouponManageUI({
   const [bannerFile, setBannerFile] = useState<File | null>(null);
   const [bannerPreview, setBannerPreview] = useState<string | null>(null);
 
-  // Helper for WIB default datetime-local value
-  const getWIBDateTimeLocal = (date: Date) => {
-    const wibDate = new Date(date.toLocaleString("en-US", { timeZone: "Asia/Jakarta" }));
-    const year = wibDate.getFullYear();
-    const month = String(wibDate.getMonth() + 1).padStart(2, "0");
-    const day = String(wibDate.getDate()).padStart(2, "0");
-    const hours = String(wibDate.getHours()).padStart(2, "0");
-    const minutes = String(wibDate.getMinutes()).padStart(2, "0");
-    return `${year}-${month}-${day}T${hours}:${minutes}`;
-  };
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  useEffect(() => {
+    setCoupons(initialCoupons);
+  }, [initialCoupons]);
 
   const getInitialFormState = () => {
-    const defaultStartDate = new Date();
-    defaultStartDate.setHours(defaultStartDate.getHours() + 1);
-
-    const defaultEndDate = new Date();
-    defaultEndDate.setDate(defaultEndDate.getDate() + 7);
+    const start = new Date();
+    start.setHours(start.getHours() + 1, 0, 0, 0);
+    const end = new Date();
+    end.setDate(end.getDate() + 7);
+    end.setHours(23, 59, 0, 0);
 
     return {
       nameCoupon: "",
       codeCoupon: "",
-      type: "NC" as "NC" | "PENALTY_TICKET",
-      minAmount: 1000,
-      maxAmount: 5000,
+      description: "",
+      type: "NC" as CouponType,
+      minAmount: 5000,
+      maxAmount: 15000,
+      voucherConfig: createDefaultVoucherConfig("NC_BOOSTER"),
+      rewardPool: [
+        {
+          id: "pool_1",
+          label: "",
+          weight: 50,
+          rewardType: "NC" as const,
+          minAmount: 5000,
+          maxAmount: 15000,
+        },
+        {
+          id: "pool_2",
+          label: "",
+          weight: 30,
+          rewardType: "VOUCHER" as const,
+          voucher: createDefaultVoucherConfig("NC_BOOSTER"),
+        },
+        {
+          id: "pool_3",
+          label: "",
+          weight: 20,
+          rewardType: "VOUCHER" as const,
+          voucher: createDefaultVoucherConfig("FLEET_BUY"),
+        },
+      ] as CouponRewardPoolItem[],
+      enableQuests: false,
+      quests: [] as CouponQuestConfig[],
+      maxClaims: 0,
       isScheduled: false,
-      startDate: getWIBDateTimeLocal(defaultStartDate),
-      endDate: getWIBDateTimeLocal(defaultEndDate),
+      startDate: formatWIBDateTimeLocal(start),
+      endDate: formatWIBDateTimeLocal(end),
       imageUrl: "",
     };
   };
 
   const [formData, setFormData] = useState(getInitialFormState());
 
-  useEffect(() => {
-    setMounted(true);
-  }, []);
-
   const formatDate = (dateString: string | Date) => {
     if (!mounted || !dateString) return "-";
     return (
-      new Date(dateString).toLocaleDateString("id-ID", {
+      new Date(dateString).toLocaleString("id-ID", {
         day: "2-digit",
         month: "short",
         year: "numeric",
@@ -111,1178 +478,1182 @@ export default function CouponManageUI({
     );
   };
 
-  const handleCopyCode = (code: string) => {
-    navigator.clipboard.writeText(code);
-    setCopiedCode(code);
-    setTimeout(() => setCopiedCode(null), 2000);
+  const getStatus = (c: any): "active" | "scheduled" | "history" => {
+    const now = Date.now();
+    const startMs = c.startDate ? new Date(c.startDate).getTime() : 0;
+    const endMs = c.endDate ? new Date(c.endDate).getTime() : 0;
+    if (c.isScheduled && startMs > now) return "scheduled";
+    if (c.isActive && (!endMs || endMs > now)) return "active";
+    return "history";
   };
 
-  // Metrics Calculation
   const stats = useMemo(() => {
-    const now = new Date();
-    const active = coupons.filter(
-      (c) => c.isActive !== false && (!c.startDate || new Date(c.startDate) <= now) && (!c.endDate || new Date(c.endDate) > now)
-    );
-    const scheduled = coupons.filter(
-      (c) => c.isScheduled === true && c.startDate && new Date(c.startDate) > now
-    );
-    const history = coupons.filter(
-      (c) => c.isActive === false || (c.endDate && new Date(c.endDate) <= now)
-    );
-
-    const totalClaims = coupons.reduce((acc, c) => acc + (c.driverClaims?.length || 0), 0);
-    const totalNcDistributed = coupons
-      .filter((c) => c.type === "NC")
-      .reduce((acc, c) => {
-        const claimsSum = c.driverClaims?.reduce((s: number, d: any) => s + (d.ncAmount || d.amount || 0), 0) || 0;
-        return acc + (c.totalNcClaimed || claimsSum);
-      }, 0);
-
-    return {
-      activeCount: active.length,
-      scheduledCount: scheduled.length,
-      historyCount: history.length,
-      totalClaims,
-      totalNcDistributed,
-    };
+    let active = 0;
+    let scheduled = 0;
+    let totalClaims = 0;
+    for (const c of coupons) {
+      const st = getStatus(c);
+      if (st === "active") active++;
+      if (st === "scheduled") scheduled++;
+      totalClaims += Array.isArray(c.driverClaims) ? c.driverClaims.length : 0;
+    }
+    return { total: coupons.length, active, scheduled, totalClaims };
   }, [coupons]);
 
-  // Filtered Groups
-  const { filteredActive, filteredScheduled, filteredHistory } = useMemo(() => {
-    const now = new Date();
-
-    const matchesFilter = (c: any) => {
-      const matchType = typeFilter === "all" || c.type === typeFilter;
-      const matchSearch =
-        !search ||
-        c.nameCoupon?.toLowerCase().includes(search.toLowerCase()) ||
-        c.codeCoupon?.toLowerCase().includes(search.toLowerCase()) ||
-        c.setBy?.toLowerCase().includes(search.toLowerCase());
-      return matchType && matchSearch;
-    };
-
-    const active = coupons.filter(
-      (c) =>
-        matchesFilter(c) &&
-        c.isActive !== false &&
-        (!c.startDate || new Date(c.startDate) <= now) &&
-        (!c.endDate || new Date(c.endDate) > now)
-    );
-
-    const scheduled = coupons.filter(
-      (c) =>
-        matchesFilter(c) &&
-        c.isScheduled === true &&
-        c.startDate &&
-        new Date(c.startDate) > now
-    );
-
-    const history = coupons.filter(
-      (c) =>
-        matchesFilter(c) &&
-        (c.isActive === false || (c.endDate && new Date(c.endDate) <= now))
-    );
-
-    return {
-      filteredActive: active,
-      filteredScheduled: scheduled,
-      filteredHistory: history,
-    };
-  }, [coupons, typeFilter, search]);
-
-  const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    if (!file.type.startsWith("image/")) {
-      showAlert("Format tidak didukung! Harap unggah file gambar (PNG, JPG, WebP, GIF).");
-      return;
-    }
-
-    const isNismaraPlus = (session?.user as any)?.nismaraplus?.status === true;
-    if (!isNismaraPlus && file.type === "image/gif") {
-      showAlert("Hanya member Nismara+ yang diizinkan mengunggah GIF.");
-      return;
-    }
-
-    const maxSizeMB = isNismaraPlus ? 5 : 3;
-    if (file.size > maxSizeMB * 1024 * 1024) {
-      showAlert(`Maksimal ukuran file adalah ${maxSizeMB}MB.`);
-      return;
-    }
-
-    setBannerFile(file);
-    setBannerPreview(URL.createObjectURL(file));
-  };
+  const filteredCoupons = useMemo(() => {
+    return coupons.filter((c) => {
+      const st = getStatus(c);
+      if (activeTab !== "all" && st !== activeTab) return false;
+      const cType = (c.type || "NC") as CouponType;
+      if (typeFilter !== "all" && cType !== typeFilter) return false;
+      if (search.trim()) {
+        const q = search.toLowerCase();
+        const hit =
+          String(c.nameCoupon || "").toLowerCase().includes(q) ||
+          String(c.codeCoupon || "").toLowerCase().includes(q);
+        if (!hit) return false;
+      }
+      return true;
+    });
+  }, [coupons, activeTab, typeFilter, search]);
 
   const openCreateModal = () => {
+    setFormData(getInitialFormState());
     setIsEditMode(false);
     setEditingId(null);
     setBannerFile(null);
     setBannerPreview(null);
-    setFormData(getInitialFormState());
     setIsModalOpen(true);
   };
 
-  const openEditModal = (item: any) => {
+  const openEditModal = (c: any) => {
     setIsEditMode(true);
-    setEditingId(item._id.toString());
+    setEditingId(c._id);
     setBannerFile(null);
-    setBannerPreview(item.imageUrl || null);
-
+    setBannerPreview(c.imageUrl || null);
     setFormData({
-      nameCoupon: item.nameCoupon || "",
-      codeCoupon: item.codeCoupon || "",
-      type: item.type || "NC",
-      minAmount: item.minAmount || 1000,
-      maxAmount: item.maxAmount || 5000,
-      isScheduled: !!item.isScheduled,
-      startDate: item.startDate ? getWIBDateTimeLocal(new Date(item.startDate)) : "",
-      endDate: item.endDate ? getWIBDateTimeLocal(new Date(item.endDate)) : "",
-      imageUrl: item.imageUrl || "",
+      nameCoupon: c.nameCoupon || "",
+      codeCoupon: c.codeCoupon || "",
+      description: c.description || "",
+      type: (c.type || "NC") as CouponType,
+      minAmount: Number(c.minAmount || 0),
+      maxAmount: Number(c.maxAmount || 0),
+      voucherConfig: c.voucherConfig
+        ? {
+            ...createDefaultVoucherConfig(c.voucherConfig.category || "NC_BOOSTER"),
+            ...c.voucherConfig,
+          }
+        : createDefaultVoucherConfig("NC_BOOSTER"),
+      rewardPool:
+        Array.isArray(c.rewardPool) && c.rewardPool.length > 0
+          ? c.rewardPool
+          : getInitialFormState().rewardPool,
+      enableQuests: Boolean(c.enableQuests),
+      quests: Array.isArray(c.quests) ? c.quests : [],
+      maxClaims: Number(c.maxClaims || 0),
+      isScheduled: Boolean(c.isScheduled),
+      startDate: c.startDate ? formatWIBDateTimeLocal(c.startDate) : getInitialFormState().startDate,
+      endDate: c.endDate ? formatWIBDateTimeLocal(c.endDate) : getInitialFormState().endDate,
+      imageUrl: c.imageUrl || "",
     });
-
     setIsModalOpen(true);
+  };
+
+  const handleGenerateCode = () => {
+    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    let code = "NSM";
+    for (let i = 0; i < 5; i++) {
+      code += chars[Math.floor(Math.random() * chars.length)];
+    }
+    setFormData((prev) => ({ ...prev, codeCoupon: code }));
+  };
+
+  const handleBannerSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const isNPlus = (session?.user as any)?.nismaraplus?.status === true;
+    const maxMb = isNPlus ? 5 : 3;
+    if (file.size > maxMb * 1024 * 1024) {
+      void showAlert(`Ukuran gambar maksimal ${maxMb} MB.`);
+      return;
+    }
+    setBannerFile(file);
+    setBannerPreview(URL.createObjectURL(file));
+  };
+
+  const addPoolItem = () => {
+    setFormData((prev) => ({
+      ...prev,
+      rewardPool: [
+        ...prev.rewardPool,
+        {
+          id: `pool_${Date.now()}`,
+          label: "",
+          weight: 20,
+          rewardType: "NC",
+          minAmount: 2000,
+          maxAmount: 5000,
+        },
+      ],
+    }));
+  };
+
+  const updatePoolItem = (idx: number, patch: Partial<CouponRewardPoolItem>) => {
+    setFormData((prev) => ({
+      ...prev,
+      rewardPool: prev.rewardPool.map((item, i) =>
+        i === idx ? { ...item, ...patch } : item
+      ),
+    }));
+  };
+
+  const addQuestItem = () => {
+    setFormData((prev) => ({
+      ...prev,
+      quests: [
+        ...prev.quests,
+        {
+          questId: `q_${Date.now()}`,
+          title: "Selesaikan Pengiriman",
+          description: "",
+          type: "TOTAL_JOBS",
+          target: 1,
+        },
+      ],
+    }));
+  };
+
+  const updateQuestItem = (idx: number, patch: Partial<CouponQuestConfig>) => {
+    setFormData((prev) => ({
+      ...prev,
+      quests: prev.quests.map((q, i) => (i === idx ? { ...q, ...patch } : q)),
+    }));
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-
-    if (!formData.nameCoupon || !formData.codeCoupon || !formData.endDate) {
-      showAlert("Harap lengkapi nama kupon, kode kupon, dan batas waktu kedaluwarsa!");
+    if (!formData.nameCoupon.trim() || !formData.codeCoupon.trim()) {
+      await showAlert("Nama kupon dan kode kupon wajib diisi.");
       return;
     }
-
-    if (formData.minAmount > formData.maxAmount) {
-      showAlert("Nominal Min tidak boleh lebih besar dari Nominal Max!");
+    if (formData.type === "REWARD_POOL" && formData.rewardPool.length === 0) {
+      await showAlert("Tambahkan minimal 1 item hadiah pada Loot Pool.");
       return;
     }
-
-    if (formData.isScheduled && !formData.startDate) {
-      showAlert("Harap tentukan tanggal mulai untuk kupon yang dijadwalkan!");
+    if (formData.enableQuests && formData.quests.length === 0) {
+      await showAlert("Tambahkan minimal 1 misi jika mode misi diaktifkan.");
       return;
     }
 
     setIsSubmitting(true);
-
     try {
       let finalImageUrl = formData.imageUrl;
 
       if (bannerFile) {
-        const isNismaraPlus = (session?.user as any)?.nismaraplus?.status === true;
-        const compressed = await compressImageToWebP(bannerFile, isNismaraPlus ? 5 : 3, 1920);
-
+        const isGif = bannerFile.type === "image/gif";
+        const uploadFile = isGif ? bannerFile : await compressImageToWebP(bannerFile);
         const presignRes = await fetch("/api/upload", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            fileName: compressed.name,
-            fileType: compressed.type,
-            folder: "coupons",
-            fileSize: compressed.size,
+            filename: uploadFile.name,
+            contentType: uploadFile.type,
+            folder: "events/coupons",
           }),
         });
-
-        if (!presignRes.ok) {
-          const errData = await presignRes.json();
-          throw new Error(errData.error || "Gagal mendapatkan presigned upload URL.");
+        const presign = await presignRes.json();
+        if (!presignRes.ok || !presign.signedUrl) {
+          throw new Error(presign.error || "Gagal menyiapkan upload gambar.");
         }
-
-        const { signedUrl, publicUrl } = await presignRes.json();
-        const uploadRes = await fetch(signedUrl, {
+        const putRes = await fetch(presign.signedUrl, {
           method: "PUT",
-          headers: { "Content-Type": compressed.type },
-          body: compressed,
+          headers: { "Content-Type": uploadFile.type },
+          body: uploadFile,
         });
-
-        if (!uploadRes.ok) {
-          throw new Error("Gagal mengunggah banner kupon ke storage.");
-        }
-
-        finalImageUrl = publicUrl;
+        if (!putRes.ok) throw new Error("Gagal mengunggah banner kupon.");
+        finalImageUrl = presign.publicUrl;
       }
 
-      if (isEditMode && editingId) {
-        const res = await updateCouponAction(editingId, {
-          ...formData,
-          imageUrl: finalImageUrl,
-        });
-        if (!res.success) throw new Error(res.error || "Gagal memperbarui kupon.");
-        await showAlert("Perubahan kupon berhasil disimpan!");
-      } else {
-        const res = await createCouponAction({
-          ...formData,
-          imageUrl: finalImageUrl,
-        });
-        if (!res.success) throw new Error(res.error || "Gagal membuat kupon baru.");
-        await showAlert("Kupon berhasil dibuat dan disiarkan!");
+      const payload = {
+        nameCoupon: formData.nameCoupon,
+        codeCoupon: formData.codeCoupon,
+        description: formData.description,
+        type: formData.type,
+        minAmount: Number(formData.minAmount),
+        maxAmount: Number(formData.maxAmount),
+        voucherConfig: formData.type === "VOUCHER" ? formData.voucherConfig : null,
+        rewardPool: formData.type === "REWARD_POOL" ? formData.rewardPool : [],
+        enableQuests: formData.enableQuests,
+        quests: formData.enableQuests ? formData.quests : [],
+        maxClaims: Number(formData.maxClaims || 0),
+        isScheduled: formData.isScheduled,
+        startDate: formData.startDate,
+        endDate: formData.endDate,
+        imageUrl: finalImageUrl,
+      };
+
+      const res =
+        isEditMode && editingId
+          ? await updateCouponAction(editingId, payload)
+          : await createCouponAction(payload);
+
+      if (!res.success) {
+        throw new Error(res.error || "Gagal menyimpan kupon.");
       }
 
       setIsModalOpen(false);
-      window.location.reload();
+      router.refresh();
+      await showAlert(
+        isEditMode ? "Kupon berhasil diperbarui." : "Kupon baru berhasil diterbitkan."
+      );
     } catch (err: any) {
-      await showAlert(err.message || "Terjadi kesalahan saat menyimpan kupon.");
+      await showAlert(err?.message || "Terjadi kesalahan saat menyimpan kupon.");
     } finally {
       setIsSubmitting(false);
     }
   };
 
   const handleCloseCoupon = async (id: string, name: string) => {
-    const confirm = await showConfirm(
-      `Tutup dan nonaktifkan kupon "${name}" sekarang? Driver tidak akan bisa mengklaim kode ini lagi.`
+    const ok = await showConfirm(
+      `Tutup kupon "${name}" sekarang? Driver tidak akan bisa mengeklaim kupon ini lagi.`
     );
-    if (!confirm) return;
-
-    try {
-      const res = await closeCouponAction(id);
-      if (res.success) {
-        await showAlert(`Kupon "${name}" berhasil dinonaktifkan.`);
-        window.location.reload();
-      } else {
-        await showAlert("Gagal menutup kupon.");
-      }
-    } catch (err: any) {
-      await showAlert(err.message || "Terjadi kesalahan saat menutup kupon.");
+    if (!ok) return;
+    const res = await closeCouponAction(id);
+    if (res.success) {
+      router.refresh();
+    } else {
+      await showAlert(res.error || "Gagal menutup kupon.");
     }
   };
 
   const handleDeleteCoupon = async (id: string, name: string) => {
-    const confirm = await showConfirm(
-      `Hapus permanen kupon "${name}"? Gambar banner di Cloudflare R2 juga akan dibersihkan. Tindakan ini tidak dapat dibatalkan.`
+    const ok = await showConfirm(
+      `Hapus permanen kupon "${name}" beserta riwayat klaimnya?`
     );
-    if (!confirm) return;
-
-    try {
-      const res = await deleteCouponAction(id);
-      if (res.success) {
-        await showAlert(`Kupon "${name}" berhasil dihapus.`);
-        window.location.reload();
-      } else {
-        await showAlert("Gagal menghapus kupon.");
-      }
-    } catch (err: any) {
-      await showAlert(err.message || "Terjadi kesalahan saat menghapus kupon.");
+    if (!ok) return;
+    const res = await deleteCouponAction(id);
+    if (res.success) {
+      router.refresh();
+    } else {
+      await showAlert(res.error || "Gagal menghapus kupon.");
     }
   };
 
+  const totalPoolWeight = formData.rewardPool.reduce(
+    (sum, item) => sum + Math.max(0, Number(item.weight || 0)),
+    0
+  );
+
   return (
-    <div className="p-4 md:p-8 max-w-7xl mx-auto space-y-8 animate-in fade-in duration-500">
-      {/* 1. EXECUTIVE HERO COMMAND BANNER */}
-      <div className="relative overflow-hidden rounded-[2.5rem] bg-gradient-to-br from-card via-card/95 to-amber-500/10 border border-border p-6 md:p-10 shadow-2xl backdrop-blur-xl">
-        {/* Glow Spheres */}
-        <div className="absolute -right-20 -top-20 w-80 h-80 bg-amber-500/10 rounded-full blur-3xl pointer-events-none" />
-        <div className="absolute -left-20 -bottom-20 w-80 h-80 bg-primary/10 rounded-full blur-3xl pointer-events-none" />
+    <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+            Manajemen Kupon Event
+          </h1>
+          <p className="text-sm text-muted-foreground mt-1">
+            Buat kupon NC, Tiket Safebox, Voucher acak, atau Loot Pool multi-hadiah dengan misi opsional.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={openCreateModal}
+          className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 rounded-xl bg-primary text-primary-foreground font-semibold text-sm hover:opacity-90 transition cursor-pointer"
+        >
+          <Plus className="w-4 h-4" />
+          <span>Buat Kupon Baru</span>
+        </button>
+      </div>
 
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 relative z-10">
-          <div className="space-y-3 max-w-2xl">
-            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-primary/10 border border-primary/20 text-primary text-[10px] font-black uppercase tracking-widest">
-              <Sparkles size={13} /> Special Dispatch & Reward Promotion Engine
-            </div>
-            <h1 className="text-3xl md:text-5xl font-black tracking-tighter text-foreground uppercase">
-              Coupon <span className="text-transparent bg-clip-text bg-gradient-to-r from-amber-400 via-primary to-accent-sky">Management</span>
-            </h1>
-            <p className="text-muted-foreground text-xs md:text-sm leading-relaxed">
-              Otorisasi kode kupon hadiah Nismara Coin (NC) dan Tiket Penghapusan Penalti, kelola antrean kupon terjadwal, serta pantau statistik klaim komunitas pengemudi.
-            </p>
-          </div>
-
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-            <Link
-              href="/coupons"
-              target="_blank"
-              className="px-5 py-4 rounded-2xl bg-card border border-border hover:border-primary/40 text-foreground font-black text-xs uppercase tracking-wider transition-all flex items-center justify-center gap-2 shadow-lg hover:scale-105"
-            >
-              <ExternalLink size={16} /> Public Hub
-            </Link>
-            <button
-              onClick={openCreateModal}
-              className="bg-primary text-primary-foreground px-8 py-4 rounded-2xl font-black text-xs uppercase tracking-wider transition-all flex items-center justify-center gap-3 shadow-xl hover:brightness-110 hover:scale-105 active:scale-95 shadow-primary/25"
-            >
-              <Plus size={18} /> New Coupon
-            </button>
-          </div>
+      {/* Summary Bar */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div className="rounded-2xl border border-border bg-card p-4">
+          <p className="text-xs text-muted-foreground">Total Kupon</p>
+          <p className="text-2xl font-bold text-foreground tabular-nums mt-1">
+            {stats.total}
+          </p>
+        </div>
+        <div className="rounded-2xl border border-border bg-card p-4">
+          <p className="text-xs text-muted-foreground">Sedang Aktif</p>
+          <p className="text-2xl font-bold text-emerald-500 tabular-nums mt-1">
+            {stats.active}
+          </p>
+        </div>
+        <div className="rounded-2xl border border-border bg-card p-4">
+          <p className="text-xs text-muted-foreground">Terjadwal</p>
+          <p className="text-2xl font-bold text-amber-500 tabular-nums mt-1">
+            {stats.scheduled}
+          </p>
+        </div>
+        <div className="rounded-2xl border border-border bg-card p-4">
+          <p className="text-xs text-muted-foreground">Total Klaim Driver</p>
+          <p className="text-2xl font-bold text-foreground tabular-nums mt-1">
+            {stats.totalClaims.toLocaleString("id-ID")}
+          </p>
         </div>
       </div>
 
-      {/* 2. STATISTICAL METRICS OVERVIEW */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* Metric 1: Active Coupons */}
-        <div className="p-5 rounded-3xl border border-border/80 bg-card flex flex-col justify-between space-y-3 shadow-md">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">
-              Active Coupons
-            </span>
-            <div className="w-8 h-8 rounded-xl bg-emerald-500/10 text-emerald-400 flex items-center justify-center">
-              <Timer size={16} />
-            </div>
-          </div>
-          <div>
-            <div className="text-2xl md:text-3xl font-black text-foreground tabular-nums">
-              {stats.activeCount}
-            </div>
-            <div className="flex items-center gap-1.5 mt-1 text-[10px] text-emerald-400 font-bold">
-              <span className="w-2 h-2 rounded-full bg-emerald-500" />
-              {stats.activeCount > 0 ? "Kupon Aktif Berjalan" : "Tidak Ada Kupon Aktif"}
-            </div>
-          </div>
-        </div>
-
-        {/* Metric 2: Scheduled */}
-        <div className="p-5 rounded-3xl border border-border/80 bg-card flex flex-col justify-between space-y-3 shadow-md">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-black uppercase tracking-widest text-amber-400">
-              Scheduled Queues
-            </span>
-            <div className="w-8 h-8 rounded-xl bg-amber-500/10 text-amber-400 flex items-center justify-center">
-              <Clock size={16} />
-            </div>
-          </div>
-          <div>
-            <div className="text-2xl md:text-3xl font-black text-amber-400 tabular-nums">
-              {stats.scheduledCount}
-            </div>
-            <p className="text-[10px] text-muted-foreground font-bold mt-1">
-              Antrean Peluncuran Kupon
-            </p>
-          </div>
-        </div>
-
-        {/* Metric 3: Total Claims */}
-        <div className="p-5 rounded-3xl border border-border/80 bg-card flex flex-col justify-between space-y-3 shadow-md">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-black uppercase tracking-widest text-sky-400">
-              Total Redemptions
-            </span>
-            <div className="w-8 h-8 rounded-xl bg-sky-500/10 text-sky-400 flex items-center justify-center">
-              <Users size={16} />
-            </div>
-          </div>
-          <div>
-            <div className="text-2xl md:text-3xl font-black text-sky-400 tabular-nums">
-              {stats.totalClaims} Klaim
-            </div>
-            <p className="text-[10px] text-muted-foreground font-bold mt-1">
-              Partisipasi Driver
-            </p>
-          </div>
-        </div>
-
-        {/* Metric 4: Total NC Distributed */}
-        <div className="p-5 rounded-3xl border border-border/80 bg-card flex flex-col justify-between space-y-3 shadow-md">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-black uppercase tracking-widest text-amber-300">
-              NC Distributed
-            </span>
-            <div className="w-8 h-8 rounded-xl bg-amber-500/10 text-amber-300 flex items-center justify-center">
-              <Coins size={16} />
-            </div>
-          </div>
-          <div>
-            <div className="text-2xl font-black text-amber-300 tabular-nums">
-              N¢ {stats.totalNcDistributed.toLocaleString("id-ID")}
-            </div>
-            <p className="text-[10px] text-muted-foreground font-bold mt-1">
-              Akumulasi Reward Terbagi
-            </p>
-          </div>
-        </div>
-      </div>
-
-      {/* 3. FILTER TABS, TYPE SELECTOR & SEARCH */}
-      <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-4 p-4 rounded-3xl border border-border bg-card shadow-lg">
-        {/* Navigation Tabs */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-2 lg:pb-0 scrollbar-none">
-          <button
-            onClick={() => setActiveTab("all")}
-            className={`px-4 py-2 rounded-2xl text-xs font-black uppercase tracking-wider transition-all whitespace-nowrap flex items-center gap-2 ${
-              activeTab === "all"
-                ? "bg-primary text-primary-foreground shadow-md shadow-primary/20"
-                : "text-muted-foreground hover:text-foreground hover:bg-white/5"
-            }`}
-          >
-            <Layers size={14} /> Semua ({coupons.length})
-          </button>
-          <button
-            onClick={() => setActiveTab("active")}
-            className={`px-4 py-2 rounded-2xl text-xs font-black uppercase tracking-wider transition-all whitespace-nowrap flex items-center gap-2 ${
-              activeTab === "active"
-                ? "bg-emerald-500 text-black shadow-md shadow-emerald-500/20"
-                : "text-muted-foreground hover:text-foreground hover:bg-white/5"
-            }`}
-          >
-            <Timer size={14} /> Aktif ({stats.activeCount})
-          </button>
-          <button
-            onClick={() => setActiveTab("scheduled")}
-            className={`px-4 py-2 rounded-2xl text-xs font-black uppercase tracking-wider transition-all whitespace-nowrap flex items-center gap-2 ${
-              activeTab === "scheduled"
-                ? "bg-amber-500 text-black shadow-md shadow-amber-500/20"
-                : "text-muted-foreground hover:text-foreground hover:bg-white/5"
-            }`}
-          >
-            <Clock size={14} /> Terjadwal ({stats.scheduledCount})
-          </button>
-          <button
-            onClick={() => setActiveTab("history")}
-            className={`px-4 py-2 rounded-2xl text-xs font-black uppercase tracking-wider transition-all whitespace-nowrap flex items-center gap-2 ${
-              activeTab === "history"
-                ? "bg-foreground/20 text-foreground"
-                : "text-muted-foreground hover:text-foreground hover:bg-white/5"
-            }`}
-          >
-            <History size={14} /> Riwayat ({stats.historyCount})
-          </button>
-        </div>
-
-        {/* Type Filter & Search Controls */}
-        <div className="flex flex-wrap items-center gap-3">
-          {/* Type Pills */}
-          <div className="flex items-center bg-black/20 border border-border rounded-2xl p-1">
+      {/* Filter Bar */}
+      <div className="flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
+        <div className="flex flex-wrap gap-1.5">
+          {(
+            [
+              ["all", "Semua"],
+              ["active", "Aktif"],
+              ["scheduled", "Terjadwal"],
+              ["history", "Riwayat"],
+            ] as const
+          ).map(([tab, label]) => (
             <button
-              onClick={() => setTypeFilter("all")}
-              className={`px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all ${
-                typeFilter === "all" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"
+              key={tab}
+              type="button"
+              onClick={() => setActiveTab(tab)}
+              className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
+                activeTab === tab
+                  ? "bg-primary text-primary-foreground border-primary"
+                  : "bg-card text-muted-foreground border-border hover:text-foreground"
               }`}
             >
-              All Types
+              {label}
             </button>
-            <button
-              onClick={() => setTypeFilter("NC")}
-              className={`px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all ${
-                typeFilter === "NC" ? "bg-amber-500 text-black" : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              NC Reward
-            </button>
-            <button
-              onClick={() => setTypeFilter("PENALTY_TICKET")}
-              className={`px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all ${
-                typeFilter === "PENALTY_TICKET" ? "bg-red-500 text-white" : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              Tiket Penalti
-            </button>
-          </div>
+          ))}
+        </div>
 
-          {/* Search Input */}
-          <div className="relative flex-1 sm:w-60">
-            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" size={16} />
+        <div className="flex flex-col sm:flex-row gap-2.5">
+          <select
+            value={typeFilter}
+            onChange={(e) => setTypeFilter(e.target.value as "all" | CouponType)}
+            className="min-h-[40px] rounded-lg border border-input bg-card px-3 py-2 text-xs font-medium text-foreground"
+          >
+            <option value="all">Semua Tipe Hadiah</option>
+            <option value="NC">Nismara Coin (NC)</option>
+            <option value="PENALTY_TICKET">Tiket Safebox</option>
+            <option value="VOUCHER">Voucher Acak</option>
+            <option value="REWARD_POOL">Multi-Hadiah (Loot Pool)</option>
+          </select>
+
+          <div className="relative">
+            <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
-              placeholder="Cari kupon atau kode..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-full pl-10 pr-4 py-2 bg-black/20 border border-border rounded-2xl text-xs font-medium text-foreground outline-none focus:border-primary transition-all"
+              placeholder="Cari nama atau kode..."
+              className="w-full sm:w-56 min-h-[40px] pl-9 pr-3 py-2 rounded-lg border border-input bg-card text-sm text-foreground outline-none focus:ring-2 focus:ring-ring"
             />
-          </div>
-
-          {/* View Mode */}
-          <div className="flex items-center bg-black/20 border border-border rounded-2xl p-1">
-            <button
-              onClick={() => setViewMode("grid")}
-              title="Tampilan Grid"
-              className={`p-2 rounded-xl text-xs transition-all ${
-                viewMode === "grid" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              <LayoutGrid size={15} />
-            </button>
-            <button
-              onClick={() => setViewMode("table")}
-              title="Tampilan Tabel"
-              className={`p-2 rounded-xl text-xs transition-all ${
-                viewMode === "table" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              <TableIcon size={15} />
-            </button>
           </div>
         </div>
       </div>
 
-      {/* 4. ACTIVE COUPONS SECTION */}
-      {(activeTab === "all" || activeTab === "active") && (
-        <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-xl font-black text-foreground uppercase flex items-center gap-2">
-              <Timer className="text-emerald-400" size={20} />
-              Kupon Aktif Berjalan ({filteredActive.length})
-            </h2>
-            <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">
-              Live Claimable
-            </span>
-          </div>
-
-          {filteredActive.length > 0 ? (
-            viewMode === "grid" ? (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                {filteredActive.map((coupon) => {
-                  const isNC = coupon.type === "NC";
-                  return (
-                    <div
-                      key={coupon._id.toString()}
-                      className="group bg-card border border-border hover:border-emerald-500/40 rounded-[2.5rem] overflow-hidden flex flex-col justify-between shadow-xl transition-all duration-300 hover:shadow-2xl hover:-translate-y-1"
-                    >
-                      {/* Top Banner & Cutout Effect */}
-                      <div className="relative h-44 w-full overflow-hidden bg-muted">
-                        <img
-                          src={coupon.imageUrl || "https://i.imgur.com/iMTOi8Z.png"}
-                          alt={coupon.nameCoupon}
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
-                        />
-                        <div className="absolute inset-0 bg-gradient-to-t from-card via-black/50 to-transparent" />
-
-                        {/* Top Badges */}
-                        <div className="absolute top-4 left-4 right-4 flex items-center justify-between">
-                          <span
-                            className={`px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider border backdrop-blur-md shadow-lg ${
-                              isNC
-                                ? "bg-amber-500/20 text-amber-300 border-amber-500/30"
-                                : "bg-red-500/20 text-red-300 border-red-500/30"
-                            }`}
-                          >
-                            {isNC ? "Nismara Coin" : "Tiket Penalti"}
-                          </span>
-
-                          <span className="px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-500 text-black font-bold flex items-center gap-1.5 shadow-lg">
-                            <span className="w-1.5 h-1.5 rounded-full bg-black" /> Live
-                          </span>
-                        </div>
-
-                        {/* Code Overlay */}
-                        <div className="absolute bottom-4 left-6 right-6 flex items-center justify-between">
-                          <div>
-                            <p className="text-[10px] font-black uppercase tracking-widest text-emerald-400">
-                              Kode Klaim
-                            </p>
-                            <h3 className="text-xl font-black text-white font-mono tracking-wider">
-                              {coupon.codeCoupon}
-                            </h3>
-                          </div>
-                          <button
-                            onClick={() => handleCopyCode(coupon.codeCoupon)}
-                            title="Salin Kode"
-                            className="p-2.5 rounded-xl bg-black/60 border border-white/10 text-white hover:bg-primary hover:border-primary transition-all shadow-lg"
-                          >
-                            {copiedCode === coupon.codeCoupon ? <Check size={14} className="text-emerald-400" /> : <Copy size={14} />}
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* Content Body */}
-                      <div className="p-6 space-y-5 flex-1 flex flex-col justify-between">
-                        <div>
-                          <h4 className="text-lg font-black text-foreground uppercase tracking-tight line-clamp-1 mb-1">
-                            {coupon.nameCoupon}
-                          </h4>
-                          <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                            <span>Diterbitkan oleh: <strong className="text-foreground">{coupon.setBy || "Manager"}</strong></span>
-                          </div>
-                        </div>
-
-                        {/* Reward & Stat Matrix */}
-                        <div className="p-4 rounded-2xl bg-white/[0.03] border border-white/5 space-y-3">
-                          <div className="flex items-center justify-between text-xs">
-                            <span className="text-[10px] font-black text-muted-foreground uppercase tracking-wider">
-                              Nominal Reward
-                            </span>
-                            <span className={`font-black ${isNC ? "text-amber-400" : "text-red-400"}`}>
-                              {isNC
-                                ? `N¢ ${coupon.minAmount?.toLocaleString("id-ID")} - ${coupon.maxAmount?.toLocaleString("id-ID")}`
-                                : `${coupon.minAmount} - ${coupon.maxAmount} Tiket`}
-                            </span>
-                          </div>
-
-                          <div className="grid grid-cols-2 gap-2 pt-2 border-t border-white/5 text-[10px]">
-                            <div>
-                              <span className="text-muted-foreground uppercase font-black tracking-wider block">Total Klaim</span>
-                              <p className="font-bold text-foreground">{coupon.driverClaims?.length || 0} Drivers</p>
-                            </div>
-                            <div className="text-right">
-                              <span className="text-muted-foreground uppercase font-black tracking-wider block">Kedaluwarsa</span>
-                              <p className="font-bold text-red-400 line-clamp-1">{formatDate(coupon.endDate)}</p>
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* Action Buttons */}
-                        <div className="space-y-2 pt-2 border-t border-border/60">
-                          <div className="grid grid-cols-2 gap-2">
-                            <Link
-                              href={`/coupons/${coupon.codeCoupon}`}
-                              className="py-3 px-4 rounded-xl bg-primary/10 hover:bg-primary text-primary hover:text-primary-foreground font-black text-[10px] uppercase tracking-wider transition-all flex items-center justify-center gap-1.5 border border-primary/20"
-                            >
-                              Laman Publik <ExternalLink size={14} />
-                            </Link>
-                            <button
-                              onClick={() => openEditModal(coupon)}
-                              className="py-3 px-4 rounded-xl bg-white/5 hover:bg-white/10 text-foreground font-black text-[10px] uppercase tracking-wider transition-all flex items-center justify-center gap-1.5 border border-border"
-                            >
-                              <Edit2 size={13} /> Edit Kupon
-                            </button>
-                          </div>
-
-                          <div className="grid grid-cols-2 gap-2">
-                            <button
-                              onClick={() => handleCloseCoupon(coupon._id.toString(), coupon.nameCoupon)}
-                              className="py-2.5 px-3 rounded-xl bg-orange-500/10 hover:bg-orange-500 hover:text-black text-orange-400 font-black text-[9px] uppercase tracking-widest transition-all flex items-center justify-center gap-1.5 border border-orange-500/20"
-                            >
-                              <PowerOff size={12} /> Tutup Kupon
-                            </button>
-                            <button
-                              onClick={() => handleDeleteCoupon(coupon._id.toString(), coupon.nameCoupon)}
-                              className="py-2.5 px-3 rounded-xl bg-red-500/10 hover:bg-red-500 hover:text-white text-red-400 font-black text-[9px] uppercase tracking-widest transition-all flex items-center justify-center gap-1.5 border border-red-500/20"
-                            >
-                              <Trash2 size={12} /> Hapus
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            ) : (
-              /* TABLE VIEW ACTIVE */
-              <div className="bg-card border border-border rounded-[2.5rem] overflow-hidden shadow-xl">
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-sm">
-                    <thead className="bg-foreground/5 text-foreground/40 text-[10px] font-black uppercase tracking-widest border-b border-border">
-                      <tr>
-                        <th className="px-8 py-5">Tipe</th>
-                        <th className="px-8 py-5">Kode & Nama Kupon</th>
-                        <th className="px-8 py-5">Nominal Hadiah</th>
-                        <th className="px-8 py-5">Klaim Driver</th>
-                        <th className="px-8 py-5 text-right">Kedaluwarsa</th>
-                        <th className="px-8 py-5 text-right">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border">
-                      {filteredActive.map((coupon) => {
-                        const isNC = coupon.type === "NC";
-                        return (
-                          <tr key={coupon._id.toString()} className="hover:bg-foreground/[0.02] transition-colors group">
-                            <td className="px-8 py-5">
-                              <span
-                                className={`px-3 py-1 rounded-lg text-[9px] font-black uppercase border ${
-                                  isNC ? "bg-amber-500/15 text-amber-300 border-amber-500/30" : "bg-red-500/15 text-red-300 border-red-500/30"
-                                }`}
-                              >
-                                {isNC ? "NC Reward" : "Tiket Penalti"}
-                              </span>
-                            </td>
-                            <td className="px-8 py-5">
-                              <p className="font-black text-foreground uppercase group-hover:text-primary transition-colors">
-                                {coupon.nameCoupon}
-                              </p>
-                              <span className="font-mono text-xs text-primary font-bold">
-                                {coupon.codeCoupon}
-                              </span>
-                            </td>
-                            <td className="px-8 py-5 text-xs font-bold text-foreground">
-                              {isNC
-                                ? `N¢ ${coupon.minAmount?.toLocaleString("id-ID")} - ${coupon.maxAmount?.toLocaleString("id-ID")}`
-                                : `${coupon.minAmount} - ${coupon.maxAmount} Tiket`}
-                            </td>
-                            <td className="px-8 py-5 tabular-nums font-bold text-foreground">
-                              {coupon.driverClaims?.length || 0} Klaim
-                            </td>
-                            <td className="px-8 py-5 text-right text-xs font-bold text-red-400">
-                              {formatDate(coupon.endDate)}
-                            </td>
-                            <td className="px-8 py-5 text-right">
-                              <div className="flex items-center justify-end gap-2">
-                                <Link
-                                  href={`/coupons/${coupon.codeCoupon}`}
-                                  title="Laman Publik"
-                                  className="p-2 rounded-xl bg-white/5 hover:bg-primary/20 text-muted-foreground hover:text-primary transition-colors border border-border/60"
-                                >
-                                  <ExternalLink size={14} />
-                                </Link>
-                                <button
-                                  onClick={() => openEditModal(coupon)}
-                                  title="Edit Kupon"
-                                  className="p-2 rounded-xl bg-white/5 hover:bg-accent-sky/20 text-muted-foreground hover:text-accent-sky transition-colors border border-border/60"
-                                >
-                                  <Edit2 size={14} />
-                                </button>
-                                <button
-                                  onClick={() => handleCloseCoupon(coupon._id.toString(), coupon.nameCoupon)}
-                                  title="Tutup Kupon"
-                                  className="p-2 rounded-xl bg-white/5 hover:bg-orange-500/20 text-muted-foreground hover:text-orange-500 transition-colors border border-border/60"
-                                >
-                                  <PowerOff size={14} />
-                                </button>
-                                <button
-                                  onClick={() => handleDeleteCoupon(coupon._id.toString(), coupon.nameCoupon)}
-                                  title="Hapus Kupon"
-                                  className="p-2 rounded-xl bg-white/5 hover:bg-red-500/20 text-muted-foreground hover:text-red-500 transition-colors border border-border/60"
-                                >
-                                  <Trash2 size={14} />
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )
-          ) : (
-            <div className="p-12 rounded-[2.5rem] border border-border bg-card text-center space-y-3 shadow-xl">
-              <div className="w-12 h-12 rounded-2xl bg-white/5 text-muted-foreground flex items-center justify-center mx-auto">
-                <Ticket size={24} />
-              </div>
-              <p className="text-foreground font-bold text-sm">Tidak ada kupon aktif saat ini.</p>
-              <p className="text-muted-foreground text-xs max-w-md mx-auto">
-                Klik tombol "New Coupon" di atas untuk membuat dan menerbitkan kupon hadiah baru bagi komunitas.
-              </p>
-            </div>
-          )}
+      {/* Coupon Grid */}
+      {filteredCoupons.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-border bg-card/50 p-12 text-center space-y-2">
+          <Ticket className="w-8 h-8 text-muted-foreground mx-auto" />
+          <p className="text-sm font-semibold text-foreground">
+            Tidak ada kupon yang cocok dengan filter.
+          </p>
+          <p className="text-xs text-muted-foreground">
+            Ubah filter pencarian atau buat kupon baru di pojok kanan atas.
+          </p>
         </div>
-      )}
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+          {filteredCoupons.map((c) => {
+            const status = getStatus(c);
+            const cType = (c.type || "NC") as CouponType;
+            const claimsCount = Array.isArray(c.driverClaims) ? c.driverClaims.length : 0;
+            const maxClaims = Number(c.maxClaims || 0);
+            const questCount = c.enableQuests && Array.isArray(c.quests) ? c.quests.length : 0;
 
-      {/* 5. SCHEDULED COUPONS SECTION */}
-      {(activeTab === "all" || activeTab === "scheduled") && (
-        <div className="space-y-4 pt-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-xl font-black text-foreground uppercase flex items-center gap-2">
-              <Clock className="text-amber-400" size={20} />
-              Kupon Terjadwal ({filteredScheduled.length})
-            </h2>
-            <span className="text-[10px] font-bold text-amber-400 uppercase tracking-widest">
-              Upcoming Queue
-            </span>
-          </div>
-
-          {filteredScheduled.length > 0 ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {filteredScheduled.map((coupon) => {
-                const isNC = coupon.type === "NC";
-                return (
-                  <div
-                    key={coupon._id.toString()}
-                    className="group bg-card border border-amber-500/30 hover:border-amber-400/60 rounded-[2.5rem] overflow-hidden flex flex-col justify-between shadow-xl transition-all duration-300 hover:shadow-2xl hover:-translate-y-1 bg-gradient-to-br from-amber-500/5 via-transparent to-transparent"
-                  >
-                    {/* Banner */}
-                    <div className="relative h-40 w-full overflow-hidden bg-muted">
-                      <img
-                        src={coupon.imageUrl || "https://i.imgur.com/iMTOi8Z.png"}
-                        alt={coupon.nameCoupon}
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
-                      />
-                      <div className="absolute inset-0 bg-gradient-to-t from-card via-black/50 to-transparent" />
-
-                      <div className="absolute top-4 left-4 right-4 flex items-center justify-between">
-                        <span className="px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-amber-500 text-black border border-amber-400 font-bold shadow-lg flex items-center gap-1.5">
-                          <Clock size={12} /> Scheduled
+            return (
+              <div
+                key={c._id}
+                className="rounded-2xl border border-border bg-card overflow-hidden flex flex-col justify-between"
+              >
+                <div className="p-5 space-y-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`px-2 py-0.5 rounded-md text-[11px] font-semibold border ${
+                            status === "active"
+                              ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30"
+                              : status === "scheduled"
+                                ? "bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30"
+                                : "bg-muted text-muted-foreground border-border"
+                          }`}
+                        >
+                          {status === "active"
+                            ? "Aktif"
+                            : status === "scheduled"
+                              ? "Terjadwal"
+                              : "Selesai"}
                         </span>
-                        <span className="px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider border border-white/20 bg-black/50 text-white backdrop-blur-md">
-                          {isNC ? "NC Reward" : "Tiket Penalti"}
+                        <span className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-primary/10 text-primary border border-primary/25">
+                          {COUPON_TYPE_LABELS[cType] || cType}
                         </span>
+                        {questCount > 0 && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium bg-sky-500/15 text-sky-600 dark:text-sky-400 border border-sky-500/30">
+                            <Target className="w-3 h-3" /> {questCount} Misi
+                          </span>
+                        )}
                       </div>
-
-                      <div className="absolute bottom-4 left-6 right-6">
-                        <h3 className="text-xl font-black text-white font-mono tracking-wider">
-                          {coupon.codeCoupon}
-                        </h3>
-                      </div>
+                      <h3 className="text-base font-bold text-foreground truncate">
+                        {c.nameCoupon}
+                      </h3>
                     </div>
 
-                    {/* Details */}
-                    <div className="p-6 space-y-4 flex-1 flex flex-col justify-between">
-                      <div>
-                        <h4 className="text-lg font-black text-foreground uppercase tracking-tight line-clamp-1">
-                          {coupon.nameCoupon}
-                        </h4>
-                        <p className="text-xs text-amber-300 font-bold mt-1">
-                          Mulai: {formatDate(coupon.startDate)}
-                        </p>
-                      </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard.writeText(c.codeCoupon);
+                        setCopiedCode(c.codeCoupon);
+                        setTimeout(() => setCopiedCode(null), 1800);
+                      }}
+                      className="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-border bg-muted/60 hover:bg-muted text-xs font-mono font-bold text-foreground cursor-pointer"
+                    >
+                      <span>{c.codeCoupon}</span>
+                      {copiedCode === c.codeCoupon ? (
+                        <Check className="w-3.5 h-3.5 text-emerald-500" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5 text-muted-foreground" />
+                      )}
+                    </button>
+                  </div>
 
-                      <div className="space-y-2 pt-2 border-t border-border/60">
-                        <div className="grid grid-cols-2 gap-2">
-                          <button
-                            onClick={() => openEditModal(coupon)}
-                            className="py-3 px-4 rounded-xl bg-white/5 hover:bg-white/10 text-foreground font-black text-[10px] uppercase tracking-wider transition-all flex items-center justify-center gap-1.5 border border-border"
-                          >
-                            <Edit2 size={13} /> Edit Jadwal
-                          </button>
-                          <button
-                            onClick={() => handleDeleteCoupon(coupon._id.toString(), coupon.nameCoupon)}
-                            className="py-3 px-4 rounded-xl bg-red-500/10 hover:bg-red-500 hover:text-white text-red-400 font-black text-[10px] uppercase tracking-wider transition-all flex items-center justify-center gap-1.5 border border-red-500/20"
-                          >
-                            <Trash2 size={13} /> Batalkan
-                          </button>
-                        </div>
-                      </div>
+                  <div className="rounded-xl bg-muted/40 border border-border p-3 space-y-1.5 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-muted-foreground">Hadiah</span>
+                      <span className="font-semibold text-foreground text-right">
+                        {getCouponRewardSummary(c)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-muted-foreground">Diklaim</span>
+                      <span className="font-mono font-semibold text-foreground tabular-nums">
+                        {claimsCount}
+                        {maxClaims > 0 ? ` / ${maxClaims}` : " driver"}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-muted-foreground">Berakhir</span>
+                      <span className="font-medium text-foreground tabular-nums">
+                        {formatDate(c.endDate)}
+                      </span>
                     </div>
                   </div>
-                );
-              })}
-            </div>
-          ) : (
-            <div className="p-8 rounded-[2.5rem] border border-border bg-card text-center space-y-2">
-              <p className="text-muted-foreground text-xs font-bold uppercase tracking-wider">
-                Tidak ada antrean kupon yang dijadwalkan saat ini.
-              </p>
-            </div>
-          )}
+                </div>
+
+                <div className="px-5 py-3 border-t border-border bg-muted/20 flex items-center justify-between gap-2">
+                  <Link
+                    href={`/coupons/${c.codeCoupon}`}
+                    target="_blank"
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline"
+                  >
+                    <span>Lihat Halaman</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </Link>
+
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => openEditModal(c)}
+                      aria-label={`Edit kupon ${c.nameCoupon}`}
+                      className="p-2 rounded-lg border border-border bg-background hover:bg-accent text-foreground cursor-pointer"
+                    >
+                      <Edit2 className="w-3.5 h-3.5" />
+                    </button>
+                    {status !== "history" && (
+                      <button
+                        type="button"
+                        onClick={() => handleCloseCoupon(c._id, c.nameCoupon)}
+                        aria-label={`Tutup kupon ${c.nameCoupon}`}
+                        className="p-2 rounded-lg border border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 text-amber-600 dark:text-amber-400 cursor-pointer"
+                      >
+                        <PowerOff className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteCoupon(c._id, c.nameCoupon)}
+                      aria-label={`Hapus kupon ${c.nameCoupon}`}
+                      className="p-2 rounded-lg border border-destructive/30 bg-destructive/10 hover:bg-destructive/20 text-destructive cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
         </div>
       )}
 
-      {/* 6. PAST / EXPIRED COUPONS SECTION */}
-      {(activeTab === "all" || activeTab === "history") && (
-        <div className="space-y-4 pt-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-xl font-black text-foreground uppercase flex items-center gap-2">
-              <History className="text-muted-foreground" size={20} />
-              Riwayat Kupon Kedaluwarsa ({filteredHistory.length})
-            </h2>
-            <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">
-              Redeemed & Expired Archive
-            </span>
-          </div>
-
-          <div className="bg-card border border-border rounded-[2.5rem] overflow-hidden shadow-xl">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead className="bg-foreground/5 text-foreground/40 text-[10px] font-black uppercase tracking-widest border-b border-border">
-                  <tr>
-                    <th className="px-8 py-5">Tipe</th>
-                    <th className="px-8 py-5">Kode & Nama Kupon</th>
-                    <th className="px-8 py-5">Nominal Hadiah</th>
-                    <th className="px-8 py-5">Klaim Sukses</th>
-                    <th className="px-8 py-5 text-right">Berakhir Pada</th>
-                    <th className="px-8 py-5 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {filteredHistory.length > 0 ? (
-                    filteredHistory.map((coupon) => {
-                      const isNC = coupon.type === "NC";
-                      return (
-                        <tr key={coupon._id.toString()} className="hover:bg-foreground/[0.02] transition-colors group">
-                          <td className="px-8 py-5">
-                            <span
-                              className={`px-3 py-1 rounded-lg text-[9px] font-black uppercase border ${
-                                isNC ? "bg-amber-500/15 text-amber-300 border-amber-500/30" : "bg-red-500/15 text-red-300 border-red-500/30"
-                              }`}
-                            >
-                              {isNC ? "NC Reward" : "Tiket Penalti"}
-                            </span>
-                          </td>
-                          <td className="px-8 py-5">
-                            <p className="font-black text-foreground uppercase group-hover:text-primary transition-colors">
-                              {coupon.nameCoupon}
-                            </p>
-                            <span className="font-mono text-xs text-muted-foreground">
-                              {coupon.codeCoupon}
-                            </span>
-                          </td>
-                          <td className="px-8 py-5 text-xs text-muted-foreground font-bold">
-                            {isNC
-                              ? `N¢ ${coupon.minAmount?.toLocaleString("id-ID")} - ${coupon.maxAmount?.toLocaleString("id-ID")}`
-                              : `${coupon.minAmount} - ${coupon.maxAmount} Tiket`}
-                          </td>
-                          <td className="px-8 py-5 tabular-nums font-bold text-foreground">
-                            {coupon.driverClaims?.length || 0} Drivers
-                          </td>
-                          <td className="px-8 py-5 text-right text-xs text-muted-foreground font-mono font-bold">
-                            {formatDate(coupon.endDate)}
-                          </td>
-                          <td className="px-8 py-5 text-right">
-                            <div className="flex items-center justify-end gap-2">
-                              <Link
-                                href={`/coupons/${coupon.codeCoupon}`}
-                                title="Lihat Laman Publik"
-                                className="p-2 rounded-xl bg-white/5 hover:bg-primary/20 text-muted-foreground hover:text-primary transition-colors border border-border/60"
-                              >
-                                <ExternalLink size={14} />
-                              </Link>
-                              <button
-                                onClick={() => openEditModal(coupon)}
-                                title="Edit Parameter"
-                                className="p-2 rounded-xl bg-white/5 hover:bg-accent-sky/20 text-muted-foreground hover:text-accent-sky transition-colors border border-border/60"
-                              >
-                                <Edit2 size={14} />
-                              </button>
-                              <button
-                                onClick={() => handleDeleteCoupon(coupon._id.toString(), coupon.nameCoupon)}
-                                title="Hapus Arsip"
-                                className="p-2 rounded-xl bg-white/5 hover:bg-red-500/20 text-muted-foreground hover:text-red-500 transition-colors border border-border/60"
-                              >
-                                <Trash2 size={14} />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })
-                  ) : (
-                    <tr>
-                      <td colSpan={6} className="px-8 py-16 text-center text-muted-foreground font-bold uppercase tracking-widest text-xs">
-                        Tidak ada riwayat kupon yang sesuai filter.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* 7. MODAL: CREATE / EDIT COUPON */}
+      {/* Create / Edit Modal */}
       {isModalOpen && (
-        <div className="fixed inset-0 bg-background/80 backdrop-blur-xl z-[100] flex items-center justify-center p-4 animate-in fade-in duration-300">
-          <form
-            onSubmit={handleSubmit}
-            className="bg-card border border-border p-6 md:p-10 rounded-[3rem] w-full max-w-xl shadow-2xl space-y-6 relative overflow-hidden max-h-[90vh] overflow-y-auto"
-          >
-            {/* Modal Header */}
-            <div className="flex items-center justify-between relative z-10 border-b border-border/50 pb-4">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !isSubmitting) setIsModalOpen(false);
+          }}
+        >
+          <div className="w-full max-w-3xl max-h-[90vh] rounded-2xl border border-border bg-card text-card-foreground shadow-2xl flex flex-col overflow-hidden">
+            <div className="px-6 py-4 border-b border-border flex items-center justify-between gap-3 shrink-0">
               <div>
-                <span className="text-[10px] font-black uppercase text-primary tracking-widest">
-                  {isEditMode ? "Adjustment Mode" : "Deployment Form"}
-                </span>
-                <h3 className="text-2xl font-black text-foreground uppercase tracking-tight">
-                  {isEditMode ? "Edit Coupon Parameters" : "New Reward Coupon"}
-                </h3>
+                <h2 className="text-lg font-bold text-foreground">
+                  {isEditMode ? "Edit Kupon Event" : "Buat Kupon Event Baru"}
+                </h2>
+                <p className="text-xs text-muted-foreground">
+                  Atur jenis hadiah, peluang acak, kuota, dan misi syarat klaim.
+                </p>
               </div>
               <button
                 type="button"
+                disabled={isSubmitting}
                 onClick={() => setIsModalOpen(false)}
-                className="p-2 rounded-xl bg-white/5 hover:bg-white/10 text-muted-foreground hover:text-foreground transition-colors"
+                className="p-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
               >
-                <X size={20} />
+                <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="space-y-5 relative z-10">
-              {/* Type Selector Pills */}
-              <div className="space-y-2">
-                <label className="text-[10px] font-black text-accent-lilac uppercase tracking-widest ml-1">
-                  Tipe Hadiah Kupon *
-                </label>
-                <div className="grid grid-cols-2 gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setFormData({ ...formData, type: "NC" })}
-                    className={`p-4 rounded-2xl border text-left transition-all flex items-center gap-3 ${
-                      formData.type === "NC"
-                        ? "bg-amber-500/10 border-amber-500 text-amber-400 shadow-md shadow-amber-500/10"
-                        : "bg-black/20 border-white/5 text-muted-foreground hover:border-white/20"
-                    }`}
-                  >
-                    <div className="p-2 rounded-xl bg-amber-500/20 text-amber-400">
-                      <Coins size={20} />
-                    </div>
-                    <div>
-                      <p className="font-black text-sm uppercase">Nismara Coin</p>
-                      <p className="text-[9px] font-medium opacity-70">Hadiah Saldo NC</p>
-                    </div>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setFormData({ ...formData, type: "PENALTY_TICKET" })}
-                    className={`p-4 rounded-2xl border text-left transition-all flex items-center gap-3 ${
-                      formData.type === "PENALTY_TICKET"
-                        ? "bg-red-500/10 border-red-500 text-red-400 shadow-md shadow-red-500/10"
-                        : "bg-black/20 border-white/5 text-muted-foreground hover:border-white/20"
-                    }`}
-                  >
-                    <div className="p-2 rounded-xl bg-red-500/20 text-red-400">
-                      <ShieldAlert size={20} />
-                    </div>
-                    <div>
-                      <p className="font-black text-sm uppercase">Tiket Penalti</p>
-                      <p className="text-[9px] font-medium opacity-70">Penghapusan Poin</p>
-                    </div>
-                  </button>
-                </div>
-              </div>
-
-              {/* Name & Code */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <label className="text-[10px] font-black text-accent-lilac uppercase tracking-widest ml-1">
-                    Nama Kupon *
-                  </label>
-                  <input
-                    placeholder="Contoh: Kupon Ramadhan 2026"
-                    required
-                    value={formData.nameCoupon}
-                    onChange={(e) => setFormData({ ...formData, nameCoupon: e.target.value })}
-                    className="w-full bg-black/20 border border-white/10 rounded-2xl p-3.5 text-foreground text-sm outline-none focus:border-accent-lilac transition-all"
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <label className="text-[10px] font-black text-accent-lilac uppercase tracking-widest ml-1">
-                    Kode Kupon (Unik) *
-                  </label>
-                  <input
-                    placeholder="RAMADHAN2026"
-                    required
-                    value={formData.codeCoupon}
-                    onChange={(e) =>
-                      setFormData({
-                        ...formData,
-                        codeCoupon: e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ""),
-                      })
-                    }
-                    className="w-full bg-black/20 border border-white/10 rounded-2xl p-3.5 text-foreground font-mono text-sm outline-none focus:border-accent-lilac transition-all"
-                  />
-                </div>
-              </div>
-
-              {/* Min & Max Amount */}
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <label className="text-[10px] font-black text-accent-lilac uppercase tracking-widest ml-1">
-                    Min {formData.type === "NC" ? "Nominal (NC)" : "Tiket"} *
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    required
-                    value={formData.minAmount}
-                    onChange={(e) => setFormData({ ...formData, minAmount: Number(e.target.value) })}
-                    className="w-full bg-black/20 border border-white/10 rounded-2xl p-3.5 text-foreground text-sm outline-none focus:border-accent-lilac transition-all"
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <label className="text-[10px] font-black text-accent-lilac uppercase tracking-widest ml-1">
-                    Max {formData.type === "NC" ? "Nominal (NC)" : "Tiket"} *
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    required
-                    value={formData.maxAmount}
-                    onChange={(e) => setFormData({ ...formData, maxAmount: Number(e.target.value) })}
-                    className="w-full bg-black/20 border border-white/10 rounded-2xl p-3.5 text-foreground text-sm outline-none focus:border-accent-lilac transition-all"
-                  />
-                </div>
-              </div>
-
-              {/* Scheduled Toggle */}
-              <div className="p-4 rounded-2xl bg-black/20 border border-white/5 space-y-3">
-                <label className="flex items-center gap-3 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    className="w-5 h-5 accent-accent-lilac rounded-md"
-                    checked={formData.isScheduled}
-                    onChange={(e) => setFormData({ ...formData, isScheduled: e.target.checked })}
-                  />
-                  <span className="text-xs font-bold text-foreground">
-                    Jadwalkan Kupon (Scheduled Launch)
-                  </span>
-                </label>
-
-                {formData.isScheduled && (
-                  <div className="space-y-1.5 pt-2 animate-in slide-in-from-top-2 duration-300">
-                    <label className="text-[10px] font-black text-amber-400 uppercase tracking-widest ml-1">
-                      Waktu Mulai (Kickoff Time) *
+            <form
+              onSubmit={handleSubmit}
+              className="flex-1 overflow-y-auto p-6 space-y-6"
+            >
+              {/* 1. Informasi Dasar */}
+              <div className="space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-semibold text-foreground block">
+                      Nama Kupon *
                     </label>
                     <input
-                      type="datetime-local"
-                      required={formData.isScheduled}
-                      value={formData.startDate}
-                      onChange={(e) => setFormData({ ...formData, startDate: e.target.value })}
-                      className="w-full bg-black/30 border border-amber-500/30 rounded-2xl p-3.5 text-foreground text-sm outline-none focus:border-amber-400 transition-all [color-scheme:dark]"
+                      type="text"
+                      required
+                      value={formData.nameCoupon}
+                      onChange={(e) =>
+                        setFormData({ ...formData, nameCoupon: e.target.value })
+                      }
+                      placeholder="Contoh: Bonus Akhir Pekan Nismara"
+                      className="w-full min-h-[42px] rounded-xl border border-input bg-background px-3.5 py-2 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring"
                     />
                   </div>
-                )}
-              </div>
 
-              {/* End Date */}
-              <div className="space-y-1.5">
-                <label className="text-[10px] font-black text-accent-lilac uppercase tracking-widest ml-1">
-                  Waktu Kedaluwarsa *
-                </label>
-                <input
-                  type="datetime-local"
-                  required
-                  value={formData.endDate}
-                  onChange={(e) => setFormData({ ...formData, endDate: e.target.value })}
-                  className="w-full bg-black/20 border border-white/10 rounded-2xl p-3.5 text-foreground text-sm outline-none focus:border-accent-lilac transition-all [color-scheme:dark]"
-                />
-              </div>
-
-              {/* Banner Cover Upload */}
-              <div className="space-y-2">
-                <label className="text-[10px] font-black text-accent-lilac uppercase tracking-widest ml-1">
-                  Banner Cover Kupon (Opsional)
-                </label>
-
-                {bannerPreview ? (
-                  <div className="relative rounded-2xl overflow-hidden border border-emerald-500/40 h-36 group">
-                    <img src={bannerPreview} alt="Preview" className="w-full h-full object-cover" />
-                    <div className="absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-semibold text-foreground block">
+                      Kode Kupon *
+                    </label>
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        required
+                        value={formData.codeCoupon}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            codeCoupon: e.target.value.toUpperCase().replace(/\s+/g, ""),
+                          })
+                        }
+                        placeholder="NISMARA2026"
+                        className="flex-1 min-h-[42px] rounded-xl border border-input bg-background px-3.5 py-2 text-sm font-mono uppercase text-foreground outline-none focus:ring-2 focus:ring-ring"
+                      />
                       <button
                         type="button"
-                        onClick={() => {
-                          setBannerPreview(null);
-                          setBannerFile(null);
-                        }}
-                        className="px-4 py-2 bg-red-600 text-white rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-1.5"
+                        onClick={handleGenerateCode}
+                        className="px-3 rounded-xl border border-border bg-muted hover:bg-accent text-foreground cursor-pointer"
+                        title="Buat kode acak"
                       >
-                        <Trash2 size={14} /> Ganti Banner
+                        <Shuffle className="w-4 h-4" />
                       </button>
                     </div>
                   </div>
-                ) : (
-                  <div className="relative">
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-foreground block">
+                    Deskripsi Singkat (Opsional)
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={formData.description}
+                    onChange={(e) =>
+                      setFormData({ ...formData, description: e.target.value })
+                    }
+                    placeholder="Keterangan singkat yang tampil di halaman detail kupon."
+                    className="w-full rounded-xl border border-input bg-background px-3.5 py-2 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-semibold text-foreground block">
+                      Kuota Klaim (0 = Tak Terbatas)
+                    </label>
                     <input
-                      type="file"
-                      accept="image/*"
-                      onChange={handleImageChange}
-                      disabled={isSubmitting}
-                      className="absolute inset-0 w-full h-full opacity-0 cursor-pointer disabled:cursor-not-allowed z-20"
+                      type="number"
+                      min={0}
+                      value={formData.maxClaims}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          maxClaims: Math.max(0, Number(e.target.value || 0)),
+                        })
+                      }
+                      className="w-full min-h-[42px] rounded-xl border border-input bg-background px-3.5 py-2 text-sm font-mono tabular-nums text-foreground outline-none focus:ring-2 focus:ring-ring"
                     />
-                    <div className="w-full bg-black/20 border-2 border-dashed border-white/10 hover:border-accent-lilac/40 rounded-2xl p-6 flex flex-col items-center justify-center gap-2 transition-colors">
-                      <Upload size={24} className="text-muted-foreground" />
-                      <p className="text-xs font-bold text-foreground">Klik atau Tarik Gambar Banner ke Sini</p>
-                      <p className="text-[10px] text-muted-foreground">PNG, JPG, WebP (Maks 3MB / Nismara+ 5MB)</p>
+                  </div>
+
+                  <div className="space-y-1.5 sm:col-span-2">
+                    <label className="text-xs font-semibold text-foreground block">
+                      Batas Berakhir (WIB) *
+                    </label>
+                    <input
+                      type="datetime-local"
+                      required
+                      value={formData.endDate}
+                      onChange={(e) =>
+                        setFormData({ ...formData, endDate: e.target.value })
+                      }
+                      className="w-full min-h-[42px] rounded-xl border border-input bg-background px-3.5 py-2 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring [color-scheme:dark]"
+                    />
+                  </div>
+                </div>
+
+                {/* Scheduled Toggle */}
+                <div className="rounded-xl border border-border bg-muted/30 p-4 space-y-3">
+                  <label className="flex items-center gap-3 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={formData.isScheduled}
+                      onChange={(e) =>
+                        setFormData({ ...formData, isScheduled: e.target.checked })
+                      }
+                      className="w-4 h-4 accent-primary rounded"
+                    />
+                    <span className="text-xs font-semibold text-foreground">
+                      Jadwalkan Waktu Mulai (Scheduled Coupon)
+                    </span>
+                  </label>
+                  {formData.isScheduled && (
+                    <div className="space-y-1">
+                      <label className="text-xs font-medium text-muted-foreground block">
+                        Waktu Mulai (WIB) *
+                      </label>
+                      <input
+                        type="datetime-local"
+                        required={formData.isScheduled}
+                        value={formData.startDate}
+                        onChange={(e) =>
+                          setFormData({ ...formData, startDate: e.target.value })
+                        }
+                        className="w-full min-h-[40px] rounded-xl border border-input bg-background px-3.5 py-2 text-sm text-foreground [color-scheme:dark]"
+                      />
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* 2. Mode Hadiah */}
+              <div className="space-y-3 border-t border-border pt-5">
+                <p className="text-sm font-bold text-foreground">
+                  Konfigurasi Hadiah Kupon
+                </p>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {(
+                    [
+                      ["NC", "Nismara Coin", Coins],
+                      ["PENALTY_TICKET", "Tiket Safebox", ShieldCheck],
+                      ["VOUCHER", "Voucher Acak", Ticket],
+                      ["REWARD_POOL", "Loot Pool", Gift],
+                    ] as const
+                  ).map(([t, label, Icon]) => (
+                    <button
+                      key={t}
+                      type="button"
+                      onClick={() => setFormData({ ...formData, type: t })}
+                      className={`min-h-[48px] p-2.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                        formData.type === t
+                          ? "bg-primary/15 border-primary text-primary"
+                          : "bg-background border-border text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      <Icon className="w-4 h-4 shrink-0" />
+                      <span>{label}</span>
+                    </button>
+                  ))}
+                </div>
+
+                {(formData.type === "NC" || formData.type === "PENALTY_TICKET") && (
+                  <div className="grid grid-cols-2 gap-4 rounded-xl border border-border bg-muted/20 p-4">
+                    <div className="space-y-1">
+                      <label className="text-xs font-medium text-muted-foreground block">
+                        Minimal ({formData.type === "NC" ? "NC" : "Tiket"})
+                      </label>
+                      <input
+                        type="number"
+                        min={formData.type === "NC" ? 0 : 1}
+                        value={formData.minAmount}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            minAmount: Number(e.target.value || 0),
+                          })
+                        }
+                        className="w-full min-h-[40px] rounded-lg border border-input bg-card px-3 py-2 text-sm font-mono tabular-nums text-foreground"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-xs font-medium text-muted-foreground block">
+                        Maksimal ({formData.type === "NC" ? "NC" : "Tiket"})
+                      </label>
+                      <input
+                        type="number"
+                        min={formData.type === "NC" ? 0 : 1}
+                        value={formData.maxAmount}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            maxAmount: Number(e.target.value || 0),
+                          })
+                        }
+                        className="w-full min-h-[40px] rounded-lg border border-input bg-card px-3 py-2 text-sm font-mono tabular-nums text-foreground"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {formData.type === "VOUCHER" && (
+                  <VoucherConfigEditor
+                    value={formData.voucherConfig}
+                    onChange={(next) =>
+                      setFormData({ ...formData, voucherConfig: next })
+                    }
+                  />
+                )}
+
+                {formData.type === "REWARD_POOL" && (
+                  <div className="space-y-3 rounded-xl border border-border bg-muted/20 p-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-semibold text-foreground">
+                          Daftar Hadiah di Loot Pool ({formData.rewardPool.length} item)
+                        </p>
+                        <p className="text-[11px] text-muted-foreground">
+                          Setiap driver yang klaim akan mendapatkan 1 hadiah acak sesuai bobot peluang.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={addPoolItem}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/15 border border-primary/30 text-primary text-xs font-semibold hover:bg-primary/25 cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" /> Tambah Hadiah
+                      </button>
+                    </div>
+
+                    <div className="space-y-3">
+                      {formData.rewardPool.map((item, idx) => {
+                        const chance =
+                          totalPoolWeight > 0
+                            ? ((Math.max(0, Number(item.weight || 0)) / totalPoolWeight) * 100).toFixed(1)
+                            : "0";
+                        return (
+                          <div
+                            key={item.id || idx}
+                            className="rounded-xl border border-border bg-card p-3.5 space-y-3"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-xs font-bold text-foreground">
+                                Hadiah #{idx + 1} ({chance}%) — {formatPoolItemSummary(item)}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setFormData((prev) => ({
+                                    ...prev,
+                                    rewardPool: prev.rewardPool.filter((_, i) => i !== idx),
+                                  }))
+                                }
+                                className="p-1.5 rounded-md text-muted-foreground hover:text-destructive hover:bg-destructive/10 cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                              <div className="space-y-1">
+                                <label className="text-[11px] text-muted-foreground block">
+                                  Jenis Item
+                                </label>
+                                <select
+                                  value={item.rewardType}
+                                  onChange={(e) => {
+                                    const rt = e.target.value as CouponRewardPoolItem["rewardType"];
+                                    updatePoolItem(idx, {
+                                      rewardType: rt,
+                                      voucher:
+                                        rt === "VOUCHER"
+                                          ? item.voucher || createDefaultVoucherConfig("NC_BOOSTER")
+                                          : undefined,
+                                      minAmount:
+                                        rt === "NC" ? 5000 : rt === "FUEL" ? 200 : rt === "PENALTY_TICKET" ? 1 : 0,
+                                      maxAmount:
+                                        rt === "NC" ? 15000 : rt === "FUEL" ? 500 : rt === "PENALTY_TICKET" ? 3 : 0,
+                                    });
+                                  }}
+                                  className="w-full min-h-[38px] rounded-lg border border-input bg-background px-2.5 py-1.5 text-xs text-foreground"
+                                >
+                                  <option value="NC">Nismara Coin (NC)</option>
+                                  <option value="FUEL">Bahan Bakar (Liter)</option>
+                                  <option value="PENALTY_TICKET">Tiket Safebox</option>
+                                  <option value="VOUCHER">Voucher Acak</option>
+                                </select>
+                              </div>
+
+                              <div className="space-y-1">
+                                <label className="text-[11px] text-muted-foreground block">
+                                  Bobot Peluang ({chance}%)
+                                </label>
+                                <input
+                                  type="number"
+                                  min={1}
+                                  value={item.weight}
+                                  onChange={(e) =>
+                                    updatePoolItem(idx, {
+                                      weight: Math.max(1, Number(e.target.value || 1)),
+                                    })
+                                  }
+                                  className="w-full min-h-[38px] rounded-lg border border-input bg-background px-2.5 py-1.5 text-xs font-mono tabular-nums text-foreground"
+                                />
+                              </div>
+
+                              <div className="space-y-1">
+                                <label className="text-[11px] text-muted-foreground block">
+                                  Label Tampilan (Opsional)
+                                </label>
+                                <input
+                                  type="text"
+                                  value={item.label || ""}
+                                  onChange={(e) =>
+                                    updatePoolItem(idx, { label: e.target.value })
+                                  }
+                                  placeholder="Otomatis jika kosong"
+                                  className="w-full min-h-[38px] rounded-lg border border-input bg-background px-2.5 py-1.5 text-xs text-foreground"
+                                />
+                              </div>
+                            </div>
+
+                            {item.rewardType === "VOUCHER" ? (
+                              <VoucherConfigEditor
+                                compact
+                                value={item.voucher || createDefaultVoucherConfig("NC_BOOSTER")}
+                                onChange={(nextV) => updatePoolItem(idx, { voucher: nextV })}
+                              />
+                            ) : (
+                              <div className="grid grid-cols-2 gap-2.5">
+                                <div className="space-y-1">
+                                  <label className="text-[11px] text-muted-foreground block">
+                                    Min ({item.rewardType === "NC" ? "NC" : item.rewardType === "FUEL" ? "Liter" : "Tiket"})
+                                  </label>
+                                  <input
+                                    type="number"
+                                    min={item.rewardType === "PENALTY_TICKET" ? 1 : 0}
+                                    value={item.minAmount ?? 0}
+                                    onChange={(e) =>
+                                      updatePoolItem(idx, {
+                                        minAmount: Number(e.target.value || 0),
+                                      })
+                                    }
+                                    className="w-full min-h-[38px] rounded-lg border border-input bg-background px-2.5 py-1.5 text-xs font-mono tabular-nums text-foreground"
+                                  />
+                                </div>
+                                <div className="space-y-1">
+                                  <label className="text-[11px] text-muted-foreground block">
+                                    Max ({item.rewardType === "NC" ? "NC" : item.rewardType === "FUEL" ? "Liter" : "Tiket"})
+                                  </label>
+                                  <input
+                                    type="number"
+                                    min={item.rewardType === "PENALTY_TICKET" ? 1 : 0}
+                                    value={item.maxAmount ?? 0}
+                                    onChange={(e) =>
+                                      updatePoolItem(idx, {
+                                        maxAmount: Number(e.target.value || 0),
+                                      })
+                                    }
+                                    className="w-full min-h-[38px] rounded-lg border border-input bg-background px-2.5 py-1.5 text-xs font-mono tabular-nums text-foreground"
+                                  />
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
                 )}
               </div>
-            </div>
 
-            {/* Modal Actions */}
-            <div className="flex flex-col gap-3 pt-4 border-t border-border/50 relative z-10">
-              <button
-                disabled={isSubmitting}
-                type="submit"
-                className="w-full bg-primary text-primary-foreground py-4 rounded-2xl font-black text-xs uppercase tracking-widest hover:brightness-110 transition-all shadow-xl shadow-primary/25 disabled:opacity-50 flex items-center justify-center gap-2"
-              >
-                {isSubmitting ? (
-                  <>
-                    <span className="w-4 h-4 rounded-full border-2 border-primary-foreground border-t-transparent animate-spin" />
-                    Memproses Kupon...
-                  </>
-                ) : (
-                  <>
-                    <CheckCircle2 size={18} />{" "}
-                    {isEditMode ? "Simpan Perubahan Kupon" : "Publikasikan & Siarkan Kupon"}
-                  </>
+              {/* 3. Misi Syarat Klaim (Opsional) */}
+              <div className="space-y-3 border-t border-border pt-5">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <p className="text-sm font-bold text-foreground flex items-center gap-1.5">
+                      <Target className="w-4 h-4 text-sky-500" />
+                      <span>Misi Syarat Klaim (Opsional)</span>
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      Jika aktif, driver harus menyelesaikan semua misi selama periode kupon sebelum bisa klaim.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={formData.enableQuests}
+                    onClick={() => {
+                      const nextEnabled = !formData.enableQuests;
+                      setFormData((prev) => ({
+                        ...prev,
+                        enableQuests: nextEnabled,
+                        quests:
+                          nextEnabled && prev.quests.length === 0
+                            ? [
+                                {
+                                  questId: `q_${Date.now()}`,
+                                  title: "Selesaikan 2 Pengiriman",
+                                  description: "",
+                                  type: "TOTAL_JOBS",
+                                  target: 2,
+                                },
+                              ]
+                            : prev.quests,
+                      }));
+                    }}
+                    className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
+                      formData.enableQuests ? "bg-sky-500" : "bg-muted"
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                        formData.enableQuests ? "translate-x-6" : "translate-x-1"
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                {formData.enableQuests && (
+                  <div className="space-y-3 rounded-xl border border-border bg-muted/20 p-4">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold text-foreground">
+                        Daftar Misi ({formData.quests.length})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={addQuestItem}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-sky-500/15 border border-sky-500/30 text-sky-600 dark:text-sky-400 text-xs font-semibold hover:bg-sky-500/25 cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" /> Tambah Misi
+                      </button>
+                    </div>
+
+                    {formData.quests.map((q, idx) => (
+                      <div
+                        key={q.questId || idx}
+                        className="rounded-xl border border-border bg-card p-3.5 space-y-2.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-foreground">
+                            Misi #{idx + 1}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setFormData((prev) => ({
+                                ...prev,
+                                quests: prev.quests.filter((_, i) => i !== idx),
+                              }))
+                            }
+                            className="p-1 rounded-md text-muted-foreground hover:text-destructive cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                          <div className="space-y-1">
+                            <label className="text-[11px] text-muted-foreground block">
+                              Jenis Misi
+                            </label>
+                            <select
+                              value={q.type}
+                              onChange={(e) =>
+                                updateQuestItem(idx, {
+                                  type: e.target.value as CouponQuestType,
+                                })
+                              }
+                              className="w-full min-h-[38px] rounded-lg border border-input bg-background px-2.5 py-1.5 text-xs text-foreground"
+                            >
+                              {(
+                                Object.keys(COUPON_QUEST_TYPE_LABELS) as CouponQuestType[]
+                              ).map((qt) => (
+                                <option key={qt} value={qt} className="bg-card">
+                                  {COUPON_QUEST_TYPE_LABELS[qt]}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <div className="space-y-1">
+                            <label className="text-[11px] text-muted-foreground block">
+                              Judul Misi
+                            </label>
+                            <input
+                              type="text"
+                              required
+                              value={q.title}
+                              onChange={(e) =>
+                                updateQuestItem(idx, { title: e.target.value })
+                              }
+                              className="w-full min-h-[38px] rounded-lg border border-input bg-background px-2.5 py-1.5 text-xs text-foreground"
+                            />
+                          </div>
+
+                          <div className="space-y-1">
+                            <label className="text-[11px] text-muted-foreground block">
+                              Target ({q.type === "TOTAL_KM" ? "km" : "job"})
+                            </label>
+                            <input
+                              type="number"
+                              min={1}
+                              value={q.target}
+                              onChange={(e) =>
+                                updateQuestItem(idx, {
+                                  target: Math.max(1, Number(e.target.value || 1)),
+                                })
+                              }
+                              className="w-full min-h-[38px] rounded-lg border border-input bg-background px-2.5 py-1.5 text-xs font-mono tabular-nums text-foreground"
+                            />
+                          </div>
+                        </div>
+
+                        {q.type === "LONG_HAUL" && (
+                          <div className="space-y-1">
+                            <label className="text-[11px] text-muted-foreground block">
+                              Minimal Jarak per Trip (km)
+                            </label>
+                            <input
+                              type="number"
+                              min={50}
+                              value={q.minDistanceKm || 500}
+                              onChange={(e) =>
+                                updateQuestItem(idx, {
+                                  minDistanceKm: Math.max(50, Number(e.target.value || 500)),
+                                })
+                              }
+                              className="w-full sm:w-48 min-h-[36px] rounded-lg border border-input bg-background px-2.5 py-1.5 text-xs font-mono tabular-nums text-foreground"
+                            />
+                          </div>
+                        )}
+
+                        {q.type === "HEAVY_CARGO" && (
+                          <div className="space-y-1">
+                            <label className="text-[11px] text-muted-foreground block">
+                              Minimal Berat Muatan (ton)
+                            </label>
+                            <input
+                              type="number"
+                              min={1}
+                              value={q.minCargoMass || 20}
+                              onChange={(e) =>
+                                updateQuestItem(idx, {
+                                  minCargoMass: Math.max(1, Number(e.target.value || 20)),
+                                })
+                              }
+                              className="w-full sm:w-48 min-h-[36px] rounded-lg border border-input bg-background px-2.5 py-1.5 text-xs font-mono tabular-nums text-foreground"
+                            />
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
                 )}
-              </button>
+              </div>
 
-              <button
-                type="button"
-                onClick={() => setIsModalOpen(false)}
-                className="w-full py-2.5 text-muted-foreground hover:text-foreground font-black uppercase text-[10px] tracking-widest transition-colors"
-              >
-                Batalkan
-              </button>
-            </div>
-          </form>
+              {/* 4. Banner Upload (Deferred) */}
+              <div className="space-y-2 border-t border-border pt-5">
+                <label className="text-xs font-semibold text-foreground block">
+                  Gambar Banner (Opsional)
+                </label>
+                {bannerPreview ? (
+                  <div className="relative h-36 rounded-xl overflow-hidden border border-border">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={bannerPreview}
+                      alt="Preview banner kupon"
+                      className="w-full h-full object-cover"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBannerFile(null);
+                        setBannerPreview(null);
+                        setFormData({ ...formData, imageUrl: "" });
+                      }}
+                      className="absolute top-2.5 right-2.5 px-3 py-1.5 rounded-lg bg-destructive text-destructive-foreground text-xs font-semibold cursor-pointer"
+                    >
+                      Hapus
+                    </button>
+                  </div>
+                ) : (
+                  <label className="flex flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed border-border hover:border-primary/50 bg-muted/20 p-5 cursor-pointer transition-colors">
+                    <Upload className="w-5 h-5 text-muted-foreground" />
+                    <span className="text-xs font-semibold text-foreground">
+                      Pilih gambar banner kupon
+                    </span>
+                    <span className="text-[11px] text-muted-foreground">
+                      PNG, JPG, WebP (Maks. 3 MB / Nismara+ 5 MB)
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleBannerSelect}
+                      className="hidden"
+                    />
+                  </label>
+                )}
+              </div>
+
+              {/* Submit Actions */}
+              <div className="flex flex-col sm:flex-row gap-2.5 pt-4 border-t border-border">
+                <button
+                  type="submit"
+                  disabled={isSubmitting}
+                  className="flex-1 min-h-[44px] rounded-xl bg-primary text-primary-foreground px-5 py-2.5 text-sm font-semibold inline-flex items-center justify-center gap-2 hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                >
+                  {isSubmitting ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>Menyimpan...</span>
+                    </>
+                  ) : isEditMode ? (
+                    <span>Simpan Perubahan Kupon</span>
+                  ) : (
+                    <span>Terbitkan Kupon Sekarang</span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={() => setIsModalOpen(false)}
+                  className="min-h-[44px] px-5 py-2.5 rounded-xl border border-border bg-background hover:bg-accent text-sm font-medium text-foreground cursor-pointer"
+                >
+                  Batal
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
     </div>

@@ -1,16 +1,21 @@
 import React from "react";
-import Image from "next/image";
-import clientPromise from "@/lib/mongodb";
-import CouponClientCard from "./CouponClientCard";
-
 import type { Metadata } from "next";
+import { Ticket } from "lucide-react";
+import clientPromise from "@/lib/mongodb";
+import CouponClientCard, { type PublicCouponCardData } from "./CouponClientCard";
+
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+export const fetchCache = "force-no-store";
 
 export const metadata: Metadata = {
   title: "Kupon Hadiah & Kode Promo Driver",
-  description: "Klaim kupon berhadiah Nismara Coin (NC) gratis dan tiket penghapusan poin penalti resmi Nismara Transport!",
+  description:
+    "Klaim kupon hadiah resmi Nismara Transport berisi Nismara Coin, Tiket Safebox, Voucher acak, dan hadiah event lainnya.",
   openGraph: {
     title: "Kupon Hadiah & Kode Promo Driver",
-    description: "Klaim kupon berhadiah Nismara Coin (NC) gratis dan tiket penghapusan poin penalti resmi Nismara Transport!",
+    description:
+      "Klaim kupon hadiah resmi Nismara Transport berisi Nismara Coin, Tiket Safebox, Voucher acak, dan hadiah event lainnya.",
     url: "https://transport.nismara.web.id/coupons",
     siteName: "Nismara Transport",
     locale: "id_ID",
@@ -27,134 +32,75 @@ export const metadata: Metadata = {
   twitter: {
     card: "summary_large_image",
     title: "Kupon Hadiah & Kode Promo Driver",
-    description: "Klaim kupon berhadiah Nismara Coin (NC) gratis dan tiket penghapusan poin penalti resmi Nismara Transport!",
+    description:
+      "Klaim kupon hadiah resmi Nismara Transport untuk driver aktif.",
     images: ["https://images.nismara.my.id/227300_188.jpg"],
   },
 };
 
-export const revalidate = 300;
-
-// 1. Definisikan Tipe Data (Berdasarkan JSON nismara_db.couponhistories)
-interface DriverClaim {
-  driverId: string;
-  ncAmount: number;
-  claimedAt: Date | string;
+function parseDateIso(d: any): string {
+  if (!d) return new Date().toISOString();
+  if (d.$date) return new Date(d.$date).toISOString();
+  return new Date(d).toISOString();
 }
 
-interface Coupon {
-  _id: string;
-  guildId: string;
-  nameCoupon: string;
-  codeCoupon: string;
-  type?: "NC" | "PENALTY_TICKET";
-  minAmount: number;
-  maxAmount: number;
-  totalNcClaimed: number;
-  imageUrl: string | null;
-  setBy: string;
-  startDate: Date | string;
-  endDate: Date | string;
-  durationDays: number;
-  driverClaims: DriverClaim[];
-  isActive: boolean; // Field tambahan untuk membedakan status
+function serializeCoupon(doc: any, statusOverride: "active" | "scheduled" | "history"): PublicCouponCardData {
+  return {
+    _id: doc._id.toString(),
+    nameCoupon: String(doc.nameCoupon || ""),
+    codeCoupon: String(doc.codeCoupon || ""),
+    description: String(doc.description || ""),
+    type: doc.type || "NC",
+    minAmount: Number(doc.minAmount || 0),
+    maxAmount: Number(doc.maxAmount || 0),
+    voucherConfig: doc.voucherConfig || null,
+    rewardPool: Array.isArray(doc.rewardPool) ? doc.rewardPool : [],
+    enableQuests: Boolean(doc.enableQuests),
+    questsCount:
+      doc.enableQuests && Array.isArray(doc.quests) ? doc.quests.length : 0,
+    maxClaims: Number(doc.maxClaims || 0),
+    claimsCount: Array.isArray(doc.driverClaims) ? doc.driverClaims.length : 0,
+    imageUrl: doc.imageUrl || null,
+    startDate: parseDateIso(doc.startDate),
+    endDate: parseDateIso(doc.endDate),
+    status: statusOverride,
+  };
 }
 
-// 2. Fungsi Fetch Data dari MongoDB
-async function getCouponsData(): Promise<{
-  active: Coupon[];
-  scheduled: Coupon[];
-  history: Coupon[];
-}> {
+async function getCouponsData() {
   try {
     const client = await clientPromise;
-    const db = client.db(); // Menggunakan database default dari MONGODB_URI
+    const db = client.db();
+    const now = new Date();
 
-    // Fetch active coupons (isActive: true or not set)
-    const activeRaw = await db
+    const allCoupons = await db
       .collection("coupons")
-      .find({ isActive: { $ne: false } })
-      .sort({ startDate: -1 })
+      .find({})
+      .sort({ createdAt: -1 })
       .toArray();
 
-    // Fetch scheduled coupons
-    const scheduledRaw = await db
-      .collection("coupons")
-      .find({ isActive: false, isScheduled: true, startDate: { $gt: new Date() } })
-      .sort({ startDate: 1 })
-      .toArray();
+    const active: PublicCouponCardData[] = [];
+    const scheduled: PublicCouponCardData[] = [];
+    const history: PublicCouponCardData[] = [];
 
-    // Fetch history coupons (isActive: false)
-    const historyRaw = await db
-      .collection("coupons")
-      .find({ 
-        isActive: false,
-        $or: [
-          { isScheduled: { $ne: true } },
-          { startDate: { $lte: new Date() } }
-        ]
-      })
-      .sort({ endDate: -1 })
-      .toArray();
+    for (const doc of allCoupons) {
+      const startMs = doc.startDate ? new Date(doc.startDate).getTime() : 0;
+      const endMs = doc.endDate ? new Date(doc.endDate).getTime() : 0;
+      if (doc.isScheduled && startMs > now.getTime()) {
+        scheduled.push(serializeCoupon(doc, "scheduled"));
+      } else if (doc.isActive !== false && (!endMs || endMs > now.getTime())) {
+        active.push(serializeCoupon(doc, "active"));
+      } else {
+        history.push(serializeCoupon(doc, "history"));
+      }
+    }
 
-    const parseDate = (d: any) => {
-      if (!d) return new Date().toISOString();
-      if (d.$date) return new Date(d.$date).toISOString();
-      return new Date(d).toISOString();
-    };
-
-    const active: Coupon[] = activeRaw.map((doc) => ({
-      _id: doc._id.toString(),
-      guildId: doc.guildId,
-      nameCoupon: doc.nameCoupon,
-      codeCoupon: doc.codeCoupon,
-      type: doc.type,
-      minAmount: doc.minAmount,
-      maxAmount: doc.maxAmount,
-      totalNcClaimed: doc.totalNcClaimed || 0,
-      imageUrl: doc.imageUrl || null,
-      setBy: doc.setBy,
-      startDate: parseDate(doc.startDate),
-      endDate: parseDate(doc.endDate),
-      durationDays: doc.durationDays || 0,
-      driverClaims: doc.driverClaims || [],
-      isActive: true,
-    }));
-
-    const history: Coupon[] = historyRaw.map((doc) => ({
-      _id: doc._id.toString(),
-      guildId: doc.guildId,
-      nameCoupon: doc.nameCoupon,
-      codeCoupon: doc.codeCoupon,
-      type: doc.type,
-      minAmount: doc.minAmount,
-      maxAmount: doc.maxAmount,
-      totalNcClaimed: doc.totalNcClaimed || 0,
-      imageUrl: doc.imageUrl || null,
-      setBy: doc.setBy,
-      startDate: parseDate(doc.startDate),
-      endDate: parseDate(doc.endDate),
-      durationDays: doc.durationDays || 0,
-      driverClaims: doc.driverClaims || [],
-      isActive: false,
-    }));
-
-    const scheduled: Coupon[] = scheduledRaw.map((doc) => ({
-      _id: doc._id.toString(),
-      guildId: doc.guildId,
-      nameCoupon: doc.nameCoupon,
-      codeCoupon: doc.codeCoupon,
-      type: doc.type,
-      minAmount: doc.minAmount,
-      maxAmount: doc.maxAmount,
-      totalNcClaimed: doc.totalNcClaimed || 0,
-      imageUrl: doc.imageUrl || null,
-      setBy: doc.setBy,
-      startDate: parseDate(doc.startDate),
-      endDate: parseDate(doc.endDate),
-      durationDays: doc.durationDays || 0,
-      driverClaims: doc.driverClaims || [],
-      isActive: false,
-    }));
+    scheduled.sort(
+      (a, b) => new Date(a.startDate).getTime() - new Date(b.startDate).getTime()
+    );
+    history.sort(
+      (a, b) => new Date(b.endDate).getTime() - new Date(a.endDate).getTime()
+    );
 
     return { active, scheduled, history };
   } catch (error) {
@@ -163,50 +109,37 @@ async function getCouponsData(): Promise<{
   }
 }
 
-// 3. Helper untuk memformat tanggal
-const formatDate = (dateString: string | Date) => {
-  return new Intl.DateTimeFormat("id-ID", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(new Date(dateString));
-};
-
-// 5. Komponen Halaman Utama
 export default async function CouponsPage() {
-  // Ambil data (Server-side)
   const { active, scheduled, history } = await getCouponsData();
 
   return (
-    <main className="min-h-screen py-16 px-4 sm:px-6 lg:px-8 relative overflow-hidden">
-      {/* Background Decor */}
-      <div className="absolute top-0 right-0 w-[500px] h-[500px] bg-primary/10 rounded-full blur-[120px] -z-10 pointer-events-none" />
-      <div className="absolute bottom-0 left-0 w-[500px] h-[500px] bg-accent-sky/10 rounded-full blur-[120px] -z-10 pointer-events-none" />
-
-      <div className="max-w-7xl mx-auto">
-        <header className="mb-16 text-center max-w-3xl mx-auto">
-          <h1 className="text-4xl md:text-5xl font-black text-foreground mb-4 tracking-tight">
-            Sistem Kupon{" "}
-            <span className="text-transparent bg-clip-text bg-linear-to-r from-primary to-accent-sky">
-              Nismara
-            </span>
+    <main className="min-h-screen pt-24 pb-20 px-4 sm:px-6 lg:px-8 bg-background text-foreground overflow-x-clip">
+      <div className="max-w-7xl mx-auto space-y-16">
+        <header className="max-w-2xl space-y-3">
+          <p className="text-xs font-bold uppercase tracking-[0.2em] text-primary">
+            Hadiah Driver Nismara Transport
+          </p>
+          <h1 className="text-3xl sm:text-5xl font-black tracking-tight text-foreground">
+            Kupon Event
           </h1>
-          <p className="text-lg text-foreground/60 leading-relaxed">
-            Kelola dan pantau kupon Nismara Coin (NC) yang sedang berjalan
-            maupun riwayat sebelumnya dalam ekosistem logistik virtual kami.
+          <p className="text-base text-muted-foreground leading-relaxed">
+            Klaim kupon aktif untuk mendapatkan Nismara Coin, Tiket Safebox,
+            voucher diskon armada, atau paket hadiah acak. Beberapa kupon memiliki
+            misi singkat yang perlu diselesaikan selama periode berlangsung.
           </p>
         </header>
 
-        {/* Section Kupon Aktif */}
-        <section className="mb-20">
-          <div className="flex items-center gap-4 mb-8">
-            <h2 className="text-3xl font-bold text-foreground tracking-tight">
-              Kupon Aktif
+        {/* Kupon Aktif */}
+        <section className="space-y-6">
+          <div className="flex items-center justify-between gap-4 border-b border-border pb-3">
+            <h2 className="text-xl sm:text-2xl font-bold text-foreground">
+              Sedang Berlangsung
             </h2>
-            <div className="h-1 flex-1 bg-linear-to-r from-green-500/50 to-transparent rounded-full" />
+            <span className="text-xs font-mono text-muted-foreground">
+              {active.length} kupon
+            </span>
           </div>
+
           {active.length > 0 ? (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
               {active.map((coupon) => (
@@ -214,29 +147,31 @@ export default async function CouponsPage() {
               ))}
             </div>
           ) : (
-            <div className="bg-card/30 backdrop-blur-sm rounded-2xl p-12 text-center border border-border border-dashed">
-              <div className="w-16 h-16 bg-background rounded-full flex items-center justify-center mx-auto mb-4 border border-border">
-                <span className="text-2xl opacity-50">🎫</span>
+            <div className="rounded-2xl border border-dashed border-border bg-card/50 p-10 text-center space-y-2.5">
+              <div className="w-12 h-12 rounded-xl bg-muted border border-border flex items-center justify-center mx-auto">
+                <Ticket className="w-5 h-5 text-muted-foreground" aria-hidden="true" />
               </div>
-              <h3 className="text-xl font-bold text-foreground mb-2">
-                Tidak Ada Kupon Aktif
+              <h3 className="text-base font-bold text-foreground">
+                Belum ada kupon aktif saat ini
               </h3>
-              <p className="text-foreground/50">
-                Saat ini belum ada kupon spesial yang sedang berlangsung. Pantau
-                terus Discord Nismara!
+              <p className="text-sm text-muted-foreground max-w-md mx-auto">
+                Pantau pengumuman di Discord Nismara Transport untuk mengetahui jadwal
+                rilis kupon event berikutnya.
               </p>
             </div>
           )}
         </section>
 
-        {/* Section Terjadwal */}
+        {/* Kupon Terjadwal */}
         {scheduled.length > 0 && (
-          <section className="mb-20">
-            <div className="flex items-center gap-4 mb-8">
-              <h2 className="text-3xl font-bold text-foreground tracking-tight">
-                Kupon Terjadwal
+          <section className="space-y-6">
+            <div className="flex items-center justify-between gap-4 border-b border-border pb-3">
+              <h2 className="text-xl sm:text-2xl font-bold text-foreground">
+                Segera Dibuka
               </h2>
-              <div className="h-1 flex-1 bg-linear-to-r from-yellow-500/50 to-transparent rounded-full" />
+              <span className="text-xs font-mono text-muted-foreground">
+                {scheduled.length} kupon
+              </span>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
               {scheduled.map((coupon) => (
@@ -246,13 +181,15 @@ export default async function CouponsPage() {
           </section>
         )}
 
-        {/* Section Riwayat Kupon */}
-        <section>
-          <div className="flex items-center gap-4 mb-8">
-            <h2 className="text-3xl font-bold text-foreground tracking-tight">
+        {/* Riwayat Kupon */}
+        <section className="space-y-6">
+          <div className="flex items-center justify-between gap-4 border-b border-border pb-3">
+            <h2 className="text-xl sm:text-2xl font-bold text-foreground">
               Riwayat Kupon
             </h2>
-            <div className="h-1 flex-1 bg-linear-to-r from-border to-transparent rounded-full" />
+            <span className="text-xs font-mono text-muted-foreground">
+              {history.length} arsip
+            </span>
           </div>
           {history.length > 0 ? (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -261,8 +198,10 @@ export default async function CouponsPage() {
               ))}
             </div>
           ) : (
-            <div className="bg-card/30 backdrop-blur-sm rounded-2xl p-12 text-center border border-border border-dashed">
-              <p className="text-foreground/50">Belum ada riwayat kupon.</p>
+            <div className="rounded-2xl border border-dashed border-border bg-card/40 p-10 text-center">
+              <p className="text-sm text-muted-foreground">
+                Belum ada riwayat kupon yang selesai.
+              </p>
             </div>
           )}
         </section>

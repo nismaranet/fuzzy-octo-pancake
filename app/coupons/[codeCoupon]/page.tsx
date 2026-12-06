@@ -1,56 +1,87 @@
 import React from "react";
+import type { Metadata } from "next";
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/app/api/auth/[...nextauth]/route";
-import { notFound, redirect } from "next/navigation";
+import { notFound } from "next/navigation";
 import clientPromise from "@/lib/mongodb";
-import Image from "next/image";
 import Link from "next/link";
 import {
   ArrowLeft,
   TicketPercent,
   Coins,
-  ShieldAlert,
+  ShieldCheck,
   Users,
+  Calendar,
+  Clock,
+  Target,
+  CheckCircle2,
+  Gift,
+  Ticket,
+  Fuel,
+  ShieldAlert,
 } from "lucide-react";
 import PaginationControls from "./PaginationControls";
 import UserBadges from "@/components/icons/UserBadges";
 import DecoratedAvatar from "@/components/profile/DecoratedAvatar";
 import ClaimButton from "./ClaimButton";
-
-import { Metadata } from "next";
+import { evaluateCouponQuests } from "@/lib/couponEngine";
+import {
+  type CouponRewardPoolItem,
+  type CouponType,
+  COUPON_TYPE_LABELS,
+  formatPoolItemSummary,
+  getCouponRewardSummary,
+} from "@/lib/couponShared";
 
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
+export const fetchCache = "force-no-store";
 
 interface DetailPageProps {
   params: Promise<{ codeCoupon: string }>;
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }
 
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function formatWibDate(dateInput: string | Date | null | undefined): string {
+  if (!dateInput) return "-";
+  const d = new Date(dateInput);
+  if (Number.isNaN(d.getTime())) return "-";
+  return (
+    new Intl.DateTimeFormat("id-ID", {
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      timeZone: "Asia/Jakarta",
+    }).format(d) + " WIB"
+  );
+}
+
 export async function generateMetadata(
-  props: DetailPageProps,
+  props: DetailPageProps
 ): Promise<Metadata> {
-  const resolvedParams = await props.params;
-  const codeCoupon = resolvedParams.codeCoupon;
+  const { codeCoupon } = await props.params;
 
   try {
     const client = await clientPromise;
     const db = client.db();
 
-    const query = {
-      codeCoupon: { $regex: new RegExp(`^${codeCoupon}$`, "i") },
-    };
-    let coupon = await db.collection("coupons").findOne(query);
+    const coupon = await db.collection("coupons").findOne({
+      codeCoupon: { $regex: new RegExp(`^${escapeRegex(codeCoupon)}$`, "i") },
+    });
 
     if (coupon) {
       const title = `Kupon ${coupon.nameCoupon}`;
-      const rewardText =
-        coupon.type === "PENALTY_TICKET"
-          ? "Tiket Hapus Poin Penalti"
-          : `${coupon.minAmount}-${coupon.maxAmount} NC`;
-      const description = `Klaim kode kupon ${coupon.codeCoupon} untuk mendapatkan ${rewardText} di Nismara Transport!`;
+      const rewardText = getCouponRewardSummary(coupon);
+      const description = `Klaim kupon ${coupon.codeCoupon} di Nismara Transport untuk kesempatan mendapatkan ${rewardText}.`;
       const imageUrl =
         coupon.imageUrl || "https://images.nismara.my.id/227300_188.jpg";
-      const pageUrl = `https://transport.nismara.web.id/coupons/${codeCoupon}`;
+      const pageUrl = `https://transport.nismara.web.id/coupons/${coupon.codeCoupon}`;
 
       return {
         title,
@@ -85,7 +116,7 @@ export async function generateMetadata(
 
   return {
     title: "Detail Kupon",
-    description: "Klaim kode kupon hadiah resmi di Nismara Transport.",
+    description: "Klaim kupon hadiah resmi driver Nismara Transport.",
   };
 }
 
@@ -93,341 +124,536 @@ export default async function CouponDetailPage(props: DetailPageProps) {
   const session = await getServerSession(authOptions);
 
   if (!session || !session.user || !session.user.isDriver) {
-    // Hanya driver yang boleh akses, sesuai rule
     return (
-      <main className="min-h-screen flex items-center justify-center p-4">
-        <div className="bg-card/30 backdrop-blur-md p-10 rounded-2xl border border-red-500/30 text-center max-w-md">
-          <ShieldAlert className="w-16 h-16 text-red-500 mx-auto mb-4" />
-          <h1 className="text-2xl font-bold text-foreground mb-2">
-            Akses Ditolak
+      <main className="min-h-screen flex items-center justify-center p-4 bg-background">
+        <div className="bg-card p-8 sm:p-10 rounded-2xl border border-border text-center max-w-md space-y-4">
+          <ShieldAlert className="w-12 h-12 text-destructive mx-auto" aria-hidden="true" />
+          <h1 className="text-xl font-bold text-foreground">
+            Khusus Driver Resmi Nismara
           </h1>
-          <p className="text-foreground/70 mb-6">
-            Halaman detail kupon hanya dapat diakses oleh Pengemudi Nismara.
+          <p className="text-sm text-muted-foreground leading-relaxed">
+            Halaman klaim kupon hanya dapat diakses oleh pengemudi yang sudah
+            terdaftar dan login di Nismara Transport.
           </p>
-          <Link
-            href="/coupons"
-            className="px-6 py-3 bg-primary text-white rounded-xl font-bold inline-block hover:bg-primary/80 transition"
-          >
-            Kembali ke Kupon
-          </Link>
+          <div className="flex flex-col sm:flex-row gap-2.5 pt-2">
+            <Link
+              href="/login"
+              className="flex-1 min-h-[44px] inline-flex items-center justify-center px-5 py-2.5 bg-primary text-primary-foreground rounded-xl font-semibold text-sm hover:opacity-90"
+            >
+              Masuk Akun
+            </Link>
+            <Link
+              href="/coupons"
+              className="flex-1 min-h-[44px] inline-flex items-center justify-center px-5 py-2.5 border border-border bg-background text-foreground rounded-xl font-medium text-sm hover:bg-accent"
+            >
+              Daftar Kupon
+            </Link>
+          </div>
         </div>
       </main>
     );
   }
 
-  const resolvedParams = await props.params;
+  const { codeCoupon } = await props.params;
   const resolvedSearchParams = await props.searchParams;
-
-  const codeCoupon = resolvedParams.codeCoupon;
-  const currentPage = Number(resolvedSearchParams.page) || 1;
+  const currentPage = Math.max(1, Number(resolvedSearchParams.page) || 1);
   const itemsPerPage = 20;
 
   const client = await clientPromise;
   const db = client.db();
 
-  const query = { codeCoupon: { $regex: new RegExp(`^${codeCoupon}$`, "i") } };
-
-  // Cari di koleksi coupons (aktif maupun non-aktif)
-  let coupon = await db.collection("coupons").findOne(query);
+  const coupon = await db.collection("coupons").findOne({
+    codeCoupon: { $regex: new RegExp(`^${escapeRegex(codeCoupon)}$`, "i") },
+  });
 
   if (!coupon) {
     notFound();
   }
 
-  const isPending =
-    coupon.isScheduled && new Date() < new Date(coupon.startDate);
-  const isExpired =
-    (!coupon.isActive && !isPending) || new Date() > new Date(coupon.endDate);
-  const hasClaimed = session.user?.discordId
-    ? (coupon.driverClaims || []).some(
-        (c: any) => c.discordId === session.user.discordId,
-      )
-    : false;
-
-  const isNC = !coupon.type || coupon.type === "NC";
-  const driverClaims = coupon.driverClaims || [];
-
-  // Sort claims by date descending (newest first)
-  const sortedClaims = [...driverClaims].sort((a, b) => {
-    return new Date(b.claimedAt).getTime() - new Date(a.claimedAt).getTime();
-  });
-
-  const totalClaims = sortedClaims.length;
-  const totalPages = Math.ceil(totalClaims / itemsPerPage) || 1;
-
-  // Pagination slice
-  const startIndex = (currentPage - 1) * itemsPerPage;
-  const endIndex = startIndex + itemsPerPage;
-  const paginatedClaims = sortedClaims.slice(startIndex, endIndex);
-
-  // Ambil data user yang claim untuk halaman ini
-  const discordIds = paginatedClaims.map((c) => c.discordId || c.driverId);
-
-  const claimUsers = await db
-    .collection("users")
-    .find(
-      { discordId: { $in: discordIds } },
-      {
-        projection: {
-          discordId: 1,
-          name: 1,
-          image: 1,
-          avatarUrl: 1,
-          avatarDecoration: 1,
-          truckyId: 1,
-          role: 1,
-          discordRole: 1,
-          isBooster: 1,
-          nismaraplus: 1,
-          truckyRank: 1,
-          topManager: 1,
-        },
-      },
-    )
-    .toArray();
-
-  // Map user data to claims
-  const claimsWithUserData = paginatedClaims.map((claim) => {
-    const userDiscordId = claim.discordId || claim.driverId;
-    const user = claimUsers.find((u) => u.discordId === userDiscordId);
-    return {
-      ...claim,
-      user,
-    };
-  });
-
-  // Calculate total distributed
-  const totalDistributed = driverClaims.reduce(
-    (sum: number, claim: any) => sum + (claim.amount || 0),
-    0,
+  const now = new Date();
+  const isPending = Boolean(
+    coupon.isScheduled && coupon.startDate && now < new Date(coupon.startDate)
+  );
+  const isExpired = Boolean(
+    (!coupon.isActive && !isPending) ||
+      (coupon.endDate && now > new Date(coupon.endDate))
   );
 
-  const formatDate = (dateString: string | Date) => {
-    return (
-      new Intl.DateTimeFormat("id-ID", {
-        day: "numeric",
-        month: "short",
-        year: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-        timeZone: "Asia/Jakarta",
-      }).format(new Date(dateString)) + " WIB"
-    );
+  const discordId = String(session.user.discordId || "");
+  const driverClaims: any[] = Array.isArray(coupon.driverClaims)
+    ? coupon.driverClaims
+    : [];
+  const myClaim = driverClaims.find((c) => c.discordId === discordId) || null;
+  const hasClaimed = Boolean(myClaim);
+  const maxClaims = Math.max(0, Number(coupon.maxClaims || 0));
+  const isQuotaFull = maxClaims > 0 && driverClaims.length >= maxClaims;
+
+  const couponType = (coupon.type || "NC") as CouponType;
+  const rewardSummary = getCouponRewardSummary(coupon);
+  const rewardPool: CouponRewardPoolItem[] = Array.isArray(coupon.rewardPool)
+    ? coupon.rewardPool
+    : [];
+  const totalPoolWeight = rewardPool.reduce(
+    (sum, item) => sum + Math.max(0, Number(item.weight || 0)),
+    0
+  );
+
+  // Evaluasi misi syarat klaim driver ini
+  const questEval = await evaluateCouponQuests(db, coupon, discordId);
+  const incompleteQuestsCount = questEval.enabled
+    ? questEval.items.filter((q) => !q.completed).length
+    : 0;
+
+  // Pagination & user hydration untuk daftar pengklaim
+  const sortedClaims = [...driverClaims].sort(
+    (a, b) => new Date(b.claimedAt).getTime() - new Date(a.claimedAt).getTime()
+  );
+  const totalClaims = sortedClaims.length;
+  const totalPages = Math.ceil(totalClaims / itemsPerPage) || 1;
+  const startIndex = (currentPage - 1) * itemsPerPage;
+  const paginatedClaims = sortedClaims.slice(startIndex, startIndex + itemsPerPage);
+
+  const discordIds = paginatedClaims
+    .map((c) => String(c.discordId || c.driverId || ""))
+    .filter(Boolean);
+
+  const claimUsers =
+    discordIds.length > 0
+      ? await db
+          .collection("users")
+          .find(
+            { discordId: { $in: discordIds } },
+            {
+              projection: {
+                discordId: 1,
+                name: 1,
+                image: 1,
+                avatarUrl: 1,
+                avatarDecoration: 1,
+                truckyId: 1,
+                role: 1,
+                discordRole: 1,
+                serverBooster: 1,
+                isBooster: 1,
+                nismaraplus: 1,
+                truckyRank: 1,
+                topManager: 1,
+              },
+            }
+          )
+          .toArray()
+      : [];
+
+  const claimsWithUsers = paginatedClaims.map((claim) => {
+    const uid = String(claim.discordId || claim.driverId || "");
+    const user = claimUsers.find((u) => u.discordId === uid);
+    return { ...claim, user };
+  });
+
+  const formatClaimLabel = (claim: any) => {
+    if (claim.rewardLabel) return claim.rewardLabel;
+    const rt = claim.rewardType || couponType;
+    if (rt === "PENALTY_TICKET") return `${claim.amount || 0} Tiket Safebox`;
+    if (rt === "FUEL") return `${Math.floor(claim.amount || 0).toLocaleString("id-ID")} L BBM`;
+    return `${(claim.amount || 0).toLocaleString("id-ID", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    })} NC`;
   };
 
   return (
-    <main className="min-h-screen py-16 px-4 sm:px-6 lg:px-8 relative overflow-hidden">
-      <div className="absolute top-0 left-0 w-[500px] h-[500px] bg-primary/10 rounded-full blur-[120px] -z-10 pointer-events-none" />
+    <main className="min-h-screen pt-24 pb-20 px-4 sm:px-6 bg-background text-foreground overflow-x-clip">
+      <div className="max-w-5xl mx-auto space-y-8">
+        <div>
+          <Link
+            href="/coupons"
+            className="inline-flex items-center gap-2 min-h-[44px] px-3 -ml-3 rounded-lg text-sm font-medium text-muted-foreground hover:text-foreground transition-colors"
+          >
+            <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+            <span>Kembali ke Daftar Kupon</span>
+          </Link>
+        </div>
 
-      <div className="max-w-5xl mx-auto">
-        <Link
-          href="/coupons"
-          className="inline-flex items-center gap-2 text-muted-foreground hover:text-primary transition-colors font-medium mb-8"
-        >
-          <ArrowLeft size={20} />
-          Kembali ke Daftar Kupon
-        </Link>
-
-        {/* Header Kupon */}
-        <div className="bg-card/50 backdrop-blur-md rounded-3xl border border-border overflow-hidden shadow-2xl mb-12 flex flex-col md:flex-row relative">
-          <div className="md:w-1/3 bg-muted relative min-h-[200px] flex-shrink-0">
+        {/* Hero Kupon */}
+        <section className="rounded-3xl border border-border bg-card overflow-hidden shadow-lg grid grid-cols-1 md:grid-cols-12">
+          <div className="md:col-span-5 relative min-h-[220px] bg-muted">
             {coupon.imageUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
               <img
                 src={coupon.imageUrl}
                 alt={coupon.nameCoupon}
                 className="absolute inset-0 w-full h-full object-cover"
               />
             ) : (
-              <div
-                className={`absolute inset-0 bg-linear-to-br flex items-center justify-center ${isNC ? "from-yellow-500/20 to-orange-500/20" : "from-red-500/20 to-rose-500/20"}`}
-              >
-                <span className="text-white text-8xl font-bold opacity-30 drop-shadow-xl">
-                  {isNC ? "🪙" : "🛡️"}
-                </span>
+              <div className="absolute inset-0 bg-gradient-to-br from-primary/20 via-card to-muted flex items-center justify-center">
+                <Gift className="w-16 h-16 text-primary/40" aria-hidden="true" />
               </div>
             )}
-            <div className="absolute inset-0 bg-linear-to-r from-transparent to-card hidden md:block" />
-            <div className="absolute inset-0 bg-linear-to-t from-card to-transparent md:hidden" />
           </div>
 
-          <div className="p-8 md:p-10 flex-1 relative z-10 flex flex-col justify-center">
-            <div className="flex flex-wrap gap-2 mb-4">
+          <div className="md:col-span-7 p-6 sm:p-8 space-y-5 flex flex-col justify-center">
+            <div className="flex flex-wrap items-center gap-2">
               <span
-                className={`px-4 py-1.5 text-sm font-bold rounded-full backdrop-blur-sm border ${
+                className={`px-3 py-1 text-xs font-semibold rounded-md border ${
                   isPending
-                    ? "bg-orange-500/10 text-orange-500 border-orange-500/30"
-                    : coupon.isActive
-                      ? "bg-green-500/10 text-green-500 border-green-500/30"
-                      : "bg-muted text-foreground/50 border-border"
+                    ? "bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/35"
+                    : !isExpired
+                      ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/35"
+                      : "bg-muted text-muted-foreground border-border"
                 }`}
               >
                 {isPending
-                  ? "Kupon Belum Dimulai"
-                  : coupon.isActive
+                  ? "Segera Dibuka"
+                  : !isExpired
                     ? "Kupon Aktif"
                     : "Kupon Selesai"}
               </span>
-              <span className="px-4 py-1.5 text-sm font-bold rounded-full bg-primary/10 text-primary border border-primary/30">
-                {isNC ? "Hadiah Nismara Coin" : "Tiket Hapus Penalti"}
+              <span className="px-3 py-1 text-xs font-semibold rounded-md bg-primary/10 text-primary border border-primary/25">
+                {COUPON_TYPE_LABELS[couponType] || "Hadiah Event"}
               </span>
+              {questEval.enabled && (
+                <span className="inline-flex items-center gap-1 px-3 py-1 text-xs font-semibold rounded-md bg-sky-500/15 text-sky-600 dark:text-sky-400 border border-sky-500/30">
+                  <Target className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{questEval.items.length} Misi Syarat</span>
+                </span>
+              )}
             </div>
 
-            <h1 className="text-3xl md:text-5xl font-black text-foreground mb-2">
-              {coupon.nameCoupon}
-            </h1>
-
-            <div className="inline-block bg-background/50 rounded-xl p-4 mt-4 border border-dashed border-primary/40">
-              <p className="text-sm text-muted-foreground mb-1 uppercase tracking-widest font-bold">
-                Kode Kupon
-              </p>
-              <span className="text-2xl font-black text-primary tracking-[0.2em]">
-                {coupon.codeCoupon}
-              </span>
+            <div className="space-y-1.5">
+              <h1 className="text-2xl sm:text-4xl font-black tracking-tight text-foreground">
+                {coupon.nameCoupon}
+              </h1>
+              {coupon.description && (
+                <p className="text-sm text-muted-foreground leading-relaxed">
+                  {coupon.description}
+                </p>
+              )}
             </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs rounded-2xl border border-border bg-muted/35 p-4">
+              <div className="space-y-0.5">
+                <span className="text-muted-foreground block">Kode Kupon</span>
+                <span className="font-mono text-base font-black tracking-widest text-primary">
+                  {coupon.codeCoupon}
+                </span>
+              </div>
+              <div className="space-y-0.5">
+                <span className="text-muted-foreground block">Hadiah Utama</span>
+                <span className="font-semibold text-foreground">{rewardSummary}</span>
+              </div>
+              <div className="space-y-0.5">
+                <span className="text-muted-foreground flex items-center gap-1">
+                  <Calendar className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Mulai</span>
+                </span>
+                <span className="font-medium text-foreground tabular-nums">
+                  {formatWibDate(coupon.startDate)}
+                </span>
+              </div>
+              <div className="space-y-0.5">
+                <span className="text-muted-foreground flex items-center gap-1">
+                  <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Berakhir</span>
+                </span>
+                <span className="font-medium text-foreground tabular-nums">
+                  {formatWibDate(coupon.endDate)}
+                </span>
+              </div>
+            </div>
+
+            {myClaim && (
+              <div className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-3 text-xs text-foreground">
+                Hadiah yang kamu terima:{" "}
+                <strong className="text-emerald-600 dark:text-emerald-400">
+                  {formatClaimLabel(myClaim)}
+                </strong>
+                {myClaim.voucherCode ? ` (Kode: ${myClaim.voucherCode})` : ""}
+              </div>
+            )}
 
             <ClaimButton
               codeCoupon={coupon.codeCoupon}
               isExpired={isExpired}
               hasClaimed={hasClaimed}
               isPending={isPending}
+              isQuotaFull={isQuotaFull}
+              questsIncompleteCount={incompleteQuestsCount}
               startDate={coupon.startDate}
             />
           </div>
-        </div>
+        </section>
 
-        {/* Statistik */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-12">
-          <div className="bg-card/40 backdrop-blur-md rounded-2xl p-8 border border-border flex items-center gap-6 group hover:border-primary/50 transition-colors">
-            <div className="w-16 h-16 rounded-2xl bg-blue-500/10 text-blue-500 flex items-center justify-center flex-shrink-0 group-hover:scale-110 transition-transform">
-              <Users size={32} />
+        {/* Misi Syarat Klaim (jika aktif) */}
+        {questEval.enabled && (
+          <section className="rounded-2xl border border-border bg-card p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <Target className="w-5 h-5 text-sky-500" aria-hidden="true" />
+                <div>
+                  <h2 className="text-lg font-bold text-foreground">
+                    Misi Syarat Klaim
+                  </h2>
+                  <p className="text-xs text-muted-foreground">
+                    Selesaikan seluruh misi berikut selama periode kupon berlangsung.
+                  </p>
+                </div>
+              </div>
+              <span
+                className={`px-3 py-1 rounded-md text-xs font-semibold border ${
+                  questEval.allCompleted
+                    ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/35"
+                    : "bg-muted text-muted-foreground border-border"
+                }`}
+              >
+                {questEval.allCompleted
+                  ? "Semua misi selesai"
+                  : `${questEval.items.filter((i) => i.completed).length} / ${questEval.items.length} selesai`}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              {questEval.items.map((quest) => {
+                const pct = Math.min(
+                  100,
+                  Math.round((quest.current / Math.max(1, quest.target)) * 100)
+                );
+                return (
+                  <div
+                    key={quest.questId}
+                    className={`rounded-xl border p-4 space-y-2.5 ${
+                      quest.completed
+                        ? "border-emerald-500/40 bg-emerald-500/[0.05]"
+                        : "border-border bg-muted/25"
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="space-y-0.5 min-w-0">
+                        <p className="text-sm font-bold text-foreground">
+                          {quest.title}
+                        </p>
+                        <p className="text-xs text-muted-foreground leading-relaxed">
+                          {quest.description}
+                        </p>
+                      </div>
+                      {quest.completed && (
+                        <CheckCircle2
+                          className="w-5 h-5 text-emerald-500 shrink-0"
+                          aria-hidden="true"
+                        />
+                      )}
+                    </div>
+
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="text-muted-foreground">Progresmu</span>
+                        <span className="font-mono font-bold tabular-nums text-foreground">
+                          {Math.min(quest.current, quest.target).toLocaleString("id-ID")} /{" "}
+                          {quest.target.toLocaleString("id-ID")} {quest.unitLabel}
+                        </span>
+                      </div>
+                      <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
+                        <div
+                          className={`h-full rounded-full ${
+                            quest.completed ? "bg-emerald-500" : "bg-sky-500"
+                          }`}
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {/* Daftar Isi Loot Pool (untuk kupon REWARD_POOL) */}
+        {couponType === "REWARD_POOL" && rewardPool.length > 0 && (
+          <section className="rounded-2xl border border-border bg-card p-6 space-y-4">
+            <div className="flex items-center gap-2.5">
+              <Gift className="w-5 h-5 text-primary" aria-hidden="true" />
+              <div>
+                <h2 className="text-lg font-bold text-foreground">
+                  Daftar Kemungkinan Hadiah
+                </h2>
+                <p className="text-xs text-muted-foreground">
+                  Setiap driver yang mengeklaim akan menerima 1 hadiah acak dari daftar berikut.
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {rewardPool.map((item, idx) => {
+                const pct =
+                  totalPoolWeight > 0
+                    ? ((Math.max(0, Number(item.weight || 0)) / totalPoolWeight) * 100).toFixed(1)
+                    : "0";
+                return (
+                  <div
+                    key={item.id || idx}
+                    className="rounded-xl border border-border bg-muted/30 px-4 py-3 flex items-center justify-between gap-3"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      {item.rewardType === "NC" ? (
+                        <Coins className="w-4 h-4 text-amber-500 shrink-0" />
+                      ) : item.rewardType === "FUEL" ? (
+                        <Fuel className="w-4 h-4 text-emerald-500 shrink-0" />
+                      ) : item.rewardType === "PENALTY_TICKET" ? (
+                        <ShieldCheck className="w-4 h-4 text-sky-500 shrink-0" />
+                      ) : (
+                        <Ticket className="w-4 h-4 text-primary shrink-0" />
+                      )}
+                      <span className="text-sm font-medium text-foreground">
+                        {formatPoolItemSummary(item)}
+                      </span>
+                    </div>
+                    <span className="font-mono text-xs font-semibold text-muted-foreground shrink-0 tabular-nums">
+                      {pct}%
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {/* Ringkasan Statistik */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="rounded-2xl border border-border bg-card p-5 flex items-center gap-4">
+            <div className="w-12 h-12 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+              <Users className="w-6 h-6" aria-hidden="true" />
             </div>
             <div>
-              <p className="text-muted-foreground text-sm font-bold uppercase tracking-widest mb-1">
+              <p className="text-xs font-medium text-muted-foreground">
                 Total Pengklaim
               </p>
-              <p className="text-4xl font-black text-foreground">
+              <p className="text-2xl font-black text-foreground tabular-nums">
                 {totalClaims.toLocaleString("id-ID")}
+                {maxClaims > 0 && (
+                  <span className="text-sm font-semibold text-muted-foreground ml-1">
+                    / {maxClaims.toLocaleString("id-ID")}
+                  </span>
+                )}
               </p>
             </div>
           </div>
 
-          <div className="bg-card/40 backdrop-blur-md rounded-2xl p-8 border border-border flex items-center gap-6 group hover:border-primary/50 transition-colors">
-            <div
-              className={`w-16 h-16 rounded-2xl flex items-center justify-center flex-shrink-0 group-hover:scale-110 transition-transform ${isNC ? "bg-yellow-500/10 text-yellow-500" : "bg-red-500/10 text-red-500"}`}
-            >
-              {isNC ? <Coins size={32} /> : <ShieldAlert size={32} />}
+          <div className="rounded-2xl border border-border bg-card p-5 flex items-center gap-4">
+            <div className="w-12 h-12 rounded-xl bg-amber-500/10 text-amber-500 flex items-center justify-center shrink-0">
+              <TicketPercent className="w-6 h-6" aria-hidden="true" />
             </div>
             <div>
-              <p className="text-muted-foreground text-sm font-bold uppercase tracking-widest mb-1">
-                Total Dibagikan
+              <p className="text-xs font-medium text-muted-foreground">
+                Jenis Kupon
               </p>
-              <p className="text-4xl font-black text-foreground">
-                {isNC
-                  ? `${totalDistributed.toLocaleString("id-ID", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} NC`
-                  : `${totalDistributed.toLocaleString("id-ID")} Tiket`}
+              <p className="text-xl font-bold text-foreground">
+                {COUPON_TYPE_LABELS[couponType]}
               </p>
             </div>
           </div>
         </div>
 
         {/* Daftar Pengklaim */}
-        <div className="mb-8 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-          <h2 className="text-2xl font-bold text-foreground">
-            Daftar Pengklaim
-          </h2>
-          <div className="text-sm text-muted-foreground">
-            Menampilkan {totalClaims === 0 ? 0 : startIndex + 1}-
-            {Math.min(endIndex, totalClaims)} dari {totalClaims} pengklaim
+        <section className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-xl font-bold text-foreground">
+              Daftar Pengklaim
+            </h2>
+            <p className="text-xs text-muted-foreground tabular-nums">
+              Menampilkan {totalClaims === 0 ? 0 : startIndex + 1}-
+              {Math.min(startIndex + itemsPerPage, totalClaims)} dari {totalClaims} pengklaim
+            </p>
           </div>
-        </div>
 
-        <div className="bg-card/40 backdrop-blur-md rounded-2xl border border-border overflow-hidden">
-          {totalClaims === 0 ? (
-            <div className="p-16 text-center">
-              <div className="w-20 h-20 bg-muted rounded-full flex items-center justify-center mx-auto mb-4 border border-dashed border-border">
-                <TicketPercent className="w-8 h-8 text-muted-foreground opacity-50" />
+          <div className="rounded-2xl border border-border bg-card">
+            {totalClaims === 0 ? (
+              <div className="p-12 text-center space-y-2">
+                <TicketPercent className="w-8 h-8 text-muted-foreground mx-auto opacity-60" />
+                <p className="text-sm font-medium text-muted-foreground">
+                  Belum ada driver yang mengeklaim kupon ini.
+                </p>
               </div>
-              <p className="text-lg text-foreground/50 font-medium">
-                Belum ada yang mengeklaim kupon ini.
-              </p>
-            </div>
-          ) : (
-            <div className="divide-y divide-border">
-              {claimsWithUserData.map((claim, idx) => {
-                const avatar = claim.user?.image || claim.user?.avatarUrl;
+            ) : (
+              <div className="divide-y divide-border">
+                {claimsWithUsers.map((claim, idx) => {
+                  const avatar = claim.user?.image || claim.user?.avatarUrl || null;
+                  const displayName = claim.user?.name || `Driver ${String(claim.discordId || "").slice(-4)}`;
+                  const truckyId = claim.user?.truckyId ? String(claim.user.truckyId) : null;
 
-                return (
-                  <div
-                    key={idx}
-                    className="p-4 sm:p-6 flex flex-col sm:flex-row items-start sm:items-center gap-4 hover:bg-muted/30 transition-colors"
-                  >
-                    <div className="flex items-center gap-4 flex-1">
-                      <DecoratedAvatar
-                        src={avatar}
-                        alt={claim.user?.name || "User"}
-                        fallbackText={(claim.user?.name || "?")[0]}
-                        decorationId={claim.user?.avatarDecoration || null}
-                        isNismaraPlus={claim.user?.nismaraplus?.status === true}
-                        userRole={claim.user?.discordRole || claim.user?.role}
-                        topManager={claim.user?.topManager}
-                        sizeClass="w-12 h-12"
-                        frameClass="bg-muted border border-border"
-                        fallbackBg="bg-primary/10 text-primary"
-                      />
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <h4 className="font-bold text-foreground text-lg">
-                            {claim.user?.name || "Driver Tidak Ditemukan"}
-                          </h4>
-                          {claim.user && (
-                            <UserBadges
-                              role={claim.user.discordRole || claim.user.role}
-                              isBooster={claim.user.isBooster}
-                              isNismaraPlus={claim.user.nismaraplus?.status}
-                              nismaraPlusStartedAt={
-                                claim.user.nismaraplus?.startedAt
-                              }
-                              truckyRank={claim.user.truckyRank}
-                              topManager={claim.user.topManager}
-                              className="w-4 h-4"
-                            />
-                          )}
-                        </div>
-                        <p className="text-sm text-muted-foreground">
-                          {formatDate(claim.claimedAt)}
-                        </p>
-                      </div>
-                    </div>
-
+                  return (
                     <div
-                      className={`px-4 py-2 rounded-xl font-bold flex items-center gap-2 flex-shrink-0 border ${
-                        isNC
-                          ? "bg-yellow-500/10 text-yellow-500 border-yellow-500/30"
-                          : "bg-red-500/10 text-red-500 border-red-500/30"
-                      }`}
+                      key={`${claim.discordId || idx}-${claim.claimedAt}`}
+                      className="relative z-10 hover:z-50 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors hover:bg-muted/25"
                     >
-                      {isNC ? <Coins size={16} /> : <ShieldAlert size={16} />}
-                      {isNC
-                        ? `${(claim.amount || 0).toLocaleString("id-ID", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} NC`
-                        : `${claim.amount || 0} Tiket`}
+                      <div className="flex items-center gap-3.5 min-w-0">
+                        <DecoratedAvatar
+                          src={avatar}
+                          alt={displayName}
+                          fallbackText={displayName.charAt(0)}
+                          decorationId={claim.user?.avatarDecoration || null}
+                          isNismaraPlus={claim.user?.nismaraplus?.status === true}
+                          userRole={claim.user?.discordRole || claim.user?.role}
+                          topManager={claim.user?.topManager}
+                          sizeClass="w-11 h-11"
+                          frameClass="bg-muted border border-border"
+                          fallbackBg="bg-primary/10 text-primary"
+                        />
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {truckyId ? (
+                              <Link
+                                href={`/profile/${truckyId}`}
+                                className="text-sm sm:text-base font-bold text-foreground hover:underline"
+                              >
+                                {displayName}
+                              </Link>
+                            ) : (
+                              <span className="text-sm sm:text-base font-bold text-foreground">
+                                {displayName}
+                              </span>
+                            )}
+                            {claim.user && (
+                              <UserBadges
+                                isManager={
+                                  claim.user.discordRole === "manager" ||
+                                  claim.user.role === "admin" ||
+                                  claim.user.role === "manager"
+                                }
+                                isBooster={Boolean(claim.user.serverBooster || claim.user.isBooster)}
+                                isNismaraPlus={claim.user.nismaraplus?.status}
+                                nismaraPlusStartedAt={claim.user.nismaraplus?.startedAt}
+                                truckyRank={claim.user.truckyRank ?? undefined}
+                                topManager={claim.user.topManager}
+                                className="w-4 h-4"
+                              />
+                            )}
+                          </div>
+                          <p className="text-xs text-muted-foreground tabular-nums">
+                            {formatWibDate(claim.claimedAt)}
+                          </p>
+                        </div>
+                      </div>
+
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-primary/30 bg-primary/10 text-xs font-bold text-primary shrink-0 self-start sm:self-center">
+                        <span>{formatClaimLabel(claim)}</span>
+                      </span>
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {totalPages > 1 && (
+            <div className="pt-2">
+              <PaginationControls
+                currentPage={currentPage}
+                totalPages={totalPages}
+                codeCoupon={coupon.codeCoupon}
+              />
             </div>
           )}
-        </div>
-
-        {/* Pagination */}
-        {totalPages > 1 && (
-          <div className="mt-8">
-            <PaginationControls
-              currentPage={currentPage}
-              totalPages={totalPages}
-              codeCoupon={codeCoupon}
-            />
-          </div>
-        )}
+        </section>
       </div>
     </main>
   );

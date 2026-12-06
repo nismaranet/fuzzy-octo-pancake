@@ -2,118 +2,190 @@
 
 import React from "react";
 import Link from "next/link";
-import { Coins, ShieldAlert, ArrowRight } from "lucide-react";
+import {
+  Coins,
+  ShieldCheck,
+  Ticket,
+  Gift,
+  Target,
+  ArrowRight,
+  Clock,
+  Users,
+} from "lucide-react";
 import { useSession } from "next-auth/react";
+import {
+  type CouponRewardPoolItem,
+  type CouponType,
+  type CouponVoucherConfig,
+  COUPON_TYPE_LABELS,
+  getCouponRewardSummary,
+} from "@/lib/couponShared";
 
-interface Coupon {
+export interface PublicCouponCardData {
   _id: string;
-  guildId: string;
   nameCoupon: string;
   codeCoupon: string;
-  type?: "NC" | "PENALTY_TICKET";
+  description?: string;
+  type: CouponType;
   minAmount: number;
   maxAmount: number;
-  totalNcClaimed: number;
+  voucherConfig?: CouponVoucherConfig | null;
+  rewardPool?: CouponRewardPoolItem[];
+  enableQuests: boolean;
+  questsCount: number;
+  maxClaims: number;
+  claimsCount: number;
   imageUrl: string | null;
-  setBy: string;
-  startDate: Date | string;
-  endDate: Date | string;
-  durationDays: number;
-  driverClaims: any[];
-  isActive: boolean;
+  startDate: string;
+  endDate: string;
+  status: "active" | "scheduled" | "history";
 }
 
-const formatDate = (dateString: string | Date) => {
-  return new Intl.DateTimeFormat("id-ID", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(new Date(dateString));
-};
+function formatWibShort(dateString: string) {
+  return (
+    new Intl.DateTimeFormat("id-ID", {
+      timeZone: "Asia/Jakarta",
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    }).format(new Date(dateString)) + " WIB"
+  );
+}
 
-export default function CouponClientCard({ coupon }: { coupon: Coupon }) {
+function TypeIcon({ type }: { type: CouponType }) {
+  if (type === "PENALTY_TICKET")
+    return <ShieldCheck className="w-4 h-4 text-sky-500" aria-hidden="true" />;
+  if (type === "VOUCHER")
+    return <Ticket className="w-4 h-4 text-emerald-500" aria-hidden="true" />;
+  if (type === "REWARD_POOL")
+    return <Gift className="w-4 h-4 text-amber-500" aria-hidden="true" />;
+  return <Coins className="w-4 h-4 text-amber-500" aria-hidden="true" />;
+}
+
+export default function CouponClientCard({
+  coupon,
+}: {
+  coupon: PublicCouponCardData;
+}) {
   const { data: session } = useSession();
-  const isDriver = session?.user?.isDriver;
-
-  const isExpired = new Date() > new Date(coupon.endDate) || !coupon.isActive;
-  
-  const isNC = !coupon.type || coupon.type === "NC";
+  const isDriver = Boolean(session?.user?.isDriver);
+  const rewardSummary = getCouponRewardSummary(coupon);
+  const isQuotaFull =
+    coupon.maxClaims > 0 && coupon.claimsCount >= coupon.maxClaims;
 
   return (
-    <div className="bg-card/50 backdrop-blur-md rounded-2xl shadow-xl border border-border overflow-hidden flex flex-col transition-all duration-300 hover:scale-[1.02] hover:shadow-primary/20 hover:border-primary/50 group">
-      {/* Gambar Kupon */}
-      {coupon.imageUrl ? (
-        <div className="relative w-full h-48 bg-muted overflow-hidden">
+    <article className="rounded-2xl border border-border bg-card overflow-hidden flex flex-col transition-colors hover:border-primary/45 group">
+      {/* Banner */}
+      <div className="relative h-44 w-full bg-muted overflow-hidden">
+        {coupon.imageUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element
           <img
             src={coupon.imageUrl}
             alt={coupon.nameCoupon}
-            className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-110"
+            className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
           />
-          <div className="absolute inset-0 bg-linear-to-t from-card to-transparent" />
-        </div>
-      ) : (
-        <div className={`relative w-full h-48 bg-linear-to-br flex items-center justify-center overflow-hidden ${isNC ? "from-yellow-500/20 to-orange-500/20" : "from-red-500/20 to-rose-500/20"}`}>
-          <span className="text-white text-6xl font-bold opacity-30 drop-shadow-xl transform group-hover:scale-125 transition-transform duration-500">
-            {isNC ? "🪙" : "🛡️"}
-          </span>
-          <div className="absolute inset-0 bg-linear-to-t from-card to-transparent" />
-        </div>
-      )}
+        ) : (
+          <div className="w-full h-full bg-gradient-to-br from-primary/15 via-card to-muted flex items-center justify-center">
+            <div className="w-14 h-14 rounded-2xl border border-border bg-card/80 flex items-center justify-center">
+              <TypeIcon type={coupon.type} />
+            </div>
+          </div>
+        )}
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 bg-gradient-to-t from-card via-card/25 to-transparent"
+        />
 
-      {/* Konten Kupon */}
-      <div className="p-6 flex-1 flex flex-col relative z-10 -mt-6">
-        <div className="flex justify-between items-start mb-6">
-          <h3 className="text-xl font-bold text-foreground line-clamp-1 group-hover:text-primary transition-colors">
-            {coupon.nameCoupon}
-          </h3>
+        <div className="absolute top-3 left-3 right-3 flex flex-wrap items-center justify-between gap-2">
           <span
-            className={`px-3 py-1 text-xs font-bold rounded-full backdrop-blur-sm border flex-shrink-0 ${
-              coupon.isActive && !isExpired
-                ? "bg-green-500/10 text-green-500 border-green-500/30" 
-                : "bg-muted text-foreground/50 border-border"
+            className={`px-2.5 py-1 text-xs font-semibold rounded-md border backdrop-blur-xs ${
+              coupon.status === "active"
+                ? isQuotaFull
+                  ? "bg-amber-500/20 text-amber-200 border-amber-400/40"
+                  : "bg-emerald-500/20 text-emerald-100 border-emerald-400/40"
+                : coupon.status === "scheduled"
+                  ? "bg-amber-500/20 text-amber-100 border-amber-400/40"
+                  : "bg-slate-900/80 text-slate-200 border-white/15"
             }`}
           >
-            {coupon.isActive && !isExpired ? "Aktif" : "Selesai"}
+            {coupon.status === "active"
+              ? isQuotaFull
+                ? "Kuota Penuh"
+                : "Aktif"
+              : coupon.status === "scheduled"
+                ? "Terjadwal"
+                : "Selesai"}
           </span>
-        </div>
 
-        <div className="space-y-3 mb-6 flex-1">
-          <div className="flex justify-between items-center text-sm">
-            <span className="text-muted-foreground flex items-center gap-2">
-              {isNC ? <Coins size={16} className="text-yellow-500"/> : <ShieldAlert size={16} className="text-red-500"/>}
-              Rentang Hadiah
+          {coupon.questsCount > 0 && (
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold bg-slate-900/85 text-sky-200 border border-sky-400/40">
+              <Target className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{coupon.questsCount} Misi</span>
             </span>
-            <span className="font-bold text-foreground">
-              {isNC ? `${coupon.minAmount.toLocaleString("id-ID")} - ${coupon.maxAmount.toLocaleString("id-ID")} NC` : `${coupon.minAmount} - ${coupon.maxAmount} Tiket`}
-            </span>
+          )}
+        </div>
+      </div>
+
+      {/* Body */}
+      <div className="p-5 flex-1 flex flex-col justify-between gap-5">
+        <div className="space-y-3">
+          <div>
+            <p className="text-xs font-medium text-muted-foreground flex items-center gap-1.5">
+              <TypeIcon type={coupon.type} />
+              <span>{COUPON_TYPE_LABELS[coupon.type] || "Kupon Event"}</span>
+            </p>
+            <h3 className="text-lg font-bold text-foreground mt-1 line-clamp-1">
+              {coupon.nameCoupon}
+            </h3>
           </div>
-          
-          <div className="flex justify-between items-center text-sm">
-            <span className="text-muted-foreground">Berlaku Hingga</span>
-            <span className="font-medium text-foreground">{formatDate(coupon.endDate)}</span>
-          </div>
-          
-          <div className="flex justify-between items-center text-sm">
-            <span className="text-muted-foreground">Diklaim Oleh</span>
-            <span className="font-medium text-foreground">{coupon.driverClaims?.length || 0} Pengemudi</span>
+
+          <div className="space-y-2 text-xs rounded-xl border border-border bg-muted/35 p-3">
+            <div className="flex items-start justify-between gap-3">
+              <span className="text-muted-foreground shrink-0">Hadiah</span>
+              <span className="font-semibold text-foreground text-right">
+                {rewardSummary}
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-muted-foreground flex items-center gap-1">
+                <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{coupon.status === "scheduled" ? "Mulai" : "Berakhir"}</span>
+              </span>
+              <span className="font-medium text-foreground tabular-nums">
+                {formatWibShort(
+                  coupon.status === "scheduled" ? coupon.startDate : coupon.endDate
+                )}
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-muted-foreground flex items-center gap-1">
+                <Users className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Diklaim</span>
+              </span>
+              <span className="font-mono font-semibold text-foreground tabular-nums">
+                {coupon.claimsCount}
+                {coupon.maxClaims > 0 ? ` / ${coupon.maxClaims}` : " driver"}
+              </span>
+            </div>
           </div>
         </div>
 
         {isDriver ? (
           <Link
             href={`/coupons/${coupon.codeCoupon}`}
-            className="w-full py-3 rounded-xl font-bold uppercase tracking-widest transition-all flex justify-center items-center gap-2 bg-primary text-white hover:bg-primary/80 shadow-lg shadow-primary/20"
+            className="w-full min-h-[44px] rounded-xl font-semibold text-sm transition-opacity flex justify-center items-center gap-2 bg-primary text-primary-foreground hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            Lihat Detail Kupon <ArrowRight size={18} />
+            <span>Lihat Detail &amp; Klaim</span>
+            <ArrowRight className="w-4 h-4" aria-hidden="true" />
           </Link>
         ) : (
-          <div className="w-full py-3 rounded-xl font-bold uppercase tracking-widest text-center bg-muted text-muted-foreground border border-border">
-            Hanya Untuk Driver
+          <div className="w-full min-h-[44px] rounded-xl text-sm font-medium flex items-center justify-center bg-muted text-muted-foreground border border-border">
+            Khusus Driver Resmi Nismara
           </div>
         )}
       </div>
-    </div>
+    </article>
   );
 }

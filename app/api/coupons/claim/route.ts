@@ -1,135 +1,295 @@
-import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth/next";
+import { revalidatePath } from "next/cache";
 import { authOptions } from "@/app/api/auth/[...nextauth]/route";
 import clientPromise from "@/lib/mongodb";
-import { ObjectId } from "mongodb";
+import { jsonNoCache } from "@/lib/antiCache";
+import { checkRateLimit } from "@/lib/rateLimit";
+import { verifyTurnstileToken } from "@/lib/turnstile";
+import { grantVoucher } from "@/lib/voucher";
+import {
+  evaluateCouponQuests,
+  rollCouponReward,
+  type RolledCouponReward,
+} from "@/lib/couponEngine";
 
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
+export const fetchCache = "force-no-store";
+
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
 
 export async function POST(request: Request) {
+  let isGateLocked = false;
+  let lockedCouponId: unknown = null;
+  let lockedDiscordId = "";
+  let lockedNcDelta = 0;
+  let walletCredited = false;
+  let creditedGuildId = "";
+
   try {
+    const body = await request.json().catch(() => ({}));
+    const { codeCoupon, turnstileToken } = body as {
+      codeCoupon?: unknown;
+      turnstileToken?: string | null;
+    };
+
+    // 1. Verifikasi Cloudflare Turnstile PALING AWAL sebelum auth/DB
+    const forwardedFor = request.headers.get("x-forwarded-for");
+    const remoteIp = forwardedFor ? forwardedFor.split(",")[0].trim() : undefined;
+    const turnstileRes = await verifyTurnstileToken(turnstileToken, remoteIp);
+    if (!turnstileRes.success) {
+      return jsonNoCache(
+        { error: "Verifikasi keamanan gagal. Selesaikan verifikasi lalu coba lagi." },
+        { status: 400 }
+      );
+    }
+
+    // 2. Autentikasi & Validasi Driver
     const session = await getServerSession(authOptions);
     if (!session?.user?.discordId) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return jsonNoCache(
+        { error: "Silakan login terlebih dahulu untuk mengeklaim kupon." },
+        { status: 401 }
+      );
     }
 
-    const discordId = session.user.discordId;
-
-    // Check if user is a driver
+    const discordId = String(session.user.discordId);
     if (!session.user.isDriver || !session.user.driverData) {
-      return NextResponse.json({ error: "Hanya Pengemudi (Driver) Nismara yang bisa mengeklaim kupon." }, { status: 403 });
+      return jsonNoCache(
+        { error: "Hanya driver resmi Nismara Transport yang dapat mengeklaim kupon." },
+        { status: 403 }
+      );
     }
 
-    const driverId = session.user.driverData.truckyId 
-      ? String(session.user.driverData.truckyId) 
-      : String(discordId);
-
-    const body = await request.json();
-    const { codeCoupon } = body;
-
-    if (typeof codeCoupon !== "string" || !codeCoupon) {
-      return NextResponse.json({ error: "Kode kupon tidak valid." }, { status: 400 });
+    // 3. Rate Limiting (Anti burst spam)
+    if (!checkRateLimit(discordId, "coupon-claim", 3000)) {
+      return jsonNoCache(
+        { error: "Terlalu cepat. Tunggu sebentar sebelum mencoba lagi." },
+        { status: 429 }
+      );
     }
+
+    if (typeof codeCoupon !== "string" || !codeCoupon.trim()) {
+      return jsonNoCache({ error: "Kode kupon tidak valid." }, { status: 400 });
+    }
+
+    const driverId = session.user.driverData.truckyId
+      ? String(session.user.driverData.truckyId)
+      : discordId;
 
     const client = await clientPromise;
     const db = client.db();
+    const guildId =
+      process.env.DISCORD_GUILD_ID || process.env.GUILD_ID || "863959415702028318";
+    const now = new Date();
 
-    // Find the coupon first to get min/max amount and validate expiration
+    const userDoc = await db.collection("users").findOne(
+      { discordId },
+      { projection: { _id: 1, isDriver: 1, accountHold: 1 } }
+    );
+    if (!userDoc || !userDoc.isDriver || userDoc.accountHold?.status === true) {
+      return jsonNoCache(
+        { error: "Akun kamu belum memenuhi syarat sebagai driver aktif." },
+        { status: 403 }
+      );
+    }
+
+    // 4. Ambil kupon & cek periode
+    const cleanCode = codeCoupon.trim();
     const coupon = await db.collection("coupons").findOne({
-      codeCoupon: { $regex: new RegExp(`^${codeCoupon}$`, "i") },
-      isActive: true,
+      codeCoupon: { $regex: new RegExp(`^${escapeRegex(cleanCode)}$`, "i") },
     });
 
     if (!coupon) {
-      return NextResponse.json({ error: "Kupon tidak ditemukan atau sudah tidak aktif." }, { status: 404 });
+      return jsonNoCache(
+        { error: "Kupon tidak ditemukan." },
+        { status: 404 }
+      );
     }
 
-    // Check expiration
-    const now = new Date();
-    const endDate = new Date(coupon.endDate);
-    if (now > endDate) {
-      return NextResponse.json({ error: "Kupon sudah kedaluwarsa." }, { status: 400 });
+    const startDate = coupon.startDate ? new Date(coupon.startDate) : null;
+    const endDate = coupon.endDate ? new Date(coupon.endDate) : null;
+
+    if (coupon.isScheduled && startDate && now < startDate) {
+      return jsonNoCache(
+        { error: "Kupon ini belum dimulai. Kembali lagi saat jadwal pembukaan tiba." },
+        { status: 400 }
+      );
     }
 
-    // Calculate Reward first
-    let rewardAmount = 0;
-    let rewardText = "";
-
-    if (coupon.type === "NC") {
-      const raw = Math.floor(Math.random() * (coupon.maxAmount - coupon.minAmount + 1)) + coupon.minAmount;
-      rewardAmount = Math.round(raw / 1000) * 1000;
-      rewardText = `${rewardAmount.toLocaleString("id-ID")} NC`;
-    } else if (coupon.type === "PENALTY_TICKET") {
-      rewardAmount = Math.floor(Math.random() * (coupon.maxAmount - coupon.minAmount + 1)) + coupon.minAmount;
-      rewardText = `${rewardAmount} Tiket Hapus Penalti`;
-    } else {
-      return NextResponse.json({ error: "Tipe kupon tidak didukung." }, { status: 400 });
+    if (!coupon.isActive || (endDate && now > endDate)) {
+      return jsonNoCache(
+        { error: "Kupon sudah berakhir atau tidak aktif." },
+        { status: 400 }
+      );
     }
 
-    // Prepare Claim Record
+    // Cek klaim ganda cepat sebelum evaluasi misi
+    const alreadyClaimed = Array.isArray(coupon.driverClaims)
+      ? coupon.driverClaims.some((c: { discordId?: string }) => c.discordId === discordId)
+      : false;
+    if (alreadyClaimed) {
+      return jsonNoCache(
+        { error: "Kamu sudah mengeklaim kupon ini sebelumnya." },
+        { status: 400 }
+      );
+    }
+
+    const maxClaims = Math.max(0, Number(coupon.maxClaims || 0));
+    if (maxClaims > 0 && (coupon.driverClaims?.length || 0) >= maxClaims) {
+      return jsonNoCache(
+        { error: "Kuota klaim untuk kupon ini sudah habis." },
+        { status: 400 }
+      );
+    }
+
+    // 5. Evaluasi Misi Kupon (jika diaktifkan)
+    const questEval = await evaluateCouponQuests(db, coupon, discordId);
+    if (questEval.enabled && !questEval.allCompleted) {
+      const remaining = questEval.items.filter((q) => !q.completed);
+      return jsonNoCache(
+        {
+          error: `Selesaikan seluruh misi kupon terlebih dahulu (${remaining.length} misi belum selesai).`,
+          quests: questEval.items,
+        },
+        { status: 400 }
+      );
+    }
+
+    // 6. Undi Hadiah secara Kriptografis
+    let rolled: RolledCouponReward;
+    try {
+      rolled = rollCouponReward(coupon);
+    } catch (rollErr) {
+      console.error("[POST /api/coupons/claim] Roll reward error:", rollErr);
+      return jsonNoCache(
+        { error: "Konfigurasi hadiah kupon belum lengkap. Hubungi manajemen." },
+        { status: 500 }
+      );
+    }
+
+    // 7. ATOMIC GATE: kunci klaim 1x per driver + kuota maxClaims secara atomik
     const claimRecord = {
       discordId,
       driverId,
-      amount: rewardAmount,
+      amount: rolled.amount,
+      rewardType: rolled.kind,
+      rewardLabel: rolled.label,
+      voucherCode: null as string | null,
       claimedAt: now,
     };
 
-    const updateQuery: any = {
-      $push: { driverClaims: claimRecord },
+    const gateFilter: Record<string, unknown> = {
+      _id: coupon._id,
+      isActive: true,
+      "driverClaims.discordId": { $ne: discordId },
     };
 
-    if (coupon.type === "NC") {
-      updateQuery.$inc = { totalNcClaimed: rewardAmount };
+    if (maxClaims > 0) {
+      gateFilter.$expr = {
+        $lt: [{ $size: { $ifNull: ["$driverClaims", []] } }, maxClaims],
+      };
     }
 
-    // ==========================================
-    // 🛡️ ATOMIC UPDATE (GATES AGAINST RACE CONDITIONS)
-    // Only updates if discordId is NOT already in the driverClaims array
-    // ==========================================
-    const claimResult = await db.collection("coupons").updateOne(
-      { 
-        _id: coupon._id,
-        "driverClaims.discordId": { $ne: discordId } 
-      },
-      updateQuery
-    );
-
-    if (claimResult.modifiedCount === 0) {
-      // Either already claimed, or coupon was deleted/inactivated exactly now
-      return NextResponse.json({ error: "Anda sudah mengeklaim kupon ini sebelumnya atau kupon sudah tidak valid!" }, { status: 400 });
+    const gateUpdate: Record<string, unknown> = {
+      $push: { driverClaims: claimRecord },
+    };
+    if (rolled.kind === "NC" && rolled.amount > 0) {
+      gateUpdate.$inc = { totalNcClaimed: rolled.amount };
     }
 
-    // ==========================================
-    // SEKARANG BARU BERIKAN HADIAH KE USER
-    // ==========================================
-    if (coupon.type === "NC") {
+    const gateRes = await db.collection("coupons").updateOne(gateFilter, gateUpdate);
+
+    if (gateRes.modifiedCount === 0) {
+      const fresh = await db.collection("coupons").findOne(
+        { _id: coupon._id },
+        { projection: { driverClaims: 1, maxClaims: 1, isActive: 1 } }
+      );
+      const isQuotaFull =
+        maxClaims > 0 && (fresh?.driverClaims?.length || 0) >= maxClaims;
+      return jsonNoCache(
+        {
+          error: isQuotaFull
+            ? "Maaf, kuota klaim kupon baru saja penuh."
+            : "Kamu sudah mengeklaim kupon ini atau kupon sudah tidak aktif.",
+        },
+        { status: 400 }
+      );
+    }
+
+    // Gate terkunci — tandai agar catch block melakukan rollback penuh bila step di bawah gagal
+    isGateLocked = true;
+    lockedCouponId = coupon._id;
+    lockedDiscordId = discordId;
+    lockedNcDelta = rolled.kind === "NC" ? rolled.amount : 0;
+    creditedGuildId = guildId;
+
+    // 8. Distribusikan Hadiah ke Akun Driver
+    let voucherCode: string | null = null;
+
+    if (rolled.kind === "NC") {
       await db.collection("currencies").updateOne(
-        { userId: discordId, guildId: "863959415702028318" },
-        { $inc: { totalNC: rewardAmount } },
+        { userId: discordId, guildId },
+        {
+          $inc: { totalNC: rolled.amount },
+          $setOnInsert: {
+            userId: discordId,
+            guildId,
+            createdAt: now,
+          },
+        },
         { upsert: true }
       );
+      walletCredited = true;
 
       await db.collection("currencyhistories").insertOne({
-        guildId: "863959415702028318",
+        guildId,
         userId: discordId,
-        amount: rewardAmount,
+        amount: rolled.amount,
         type: "earn",
         reason: `Klaim Kupon: ${coupon.nameCoupon} (${coupon.codeCoupon})`,
-        createdAt: new Date(),
-        updatedAt: new Date(),
+        createdAt: now,
+        updatedAt: now,
         __v: 0,
       });
-
-    } else if (coupon.type === "PENALTY_TICKET") {
-      const userDoc = await db.collection("users").findOne({ discordId });
-      const nextPaymentDate = new Date();
-      nextPaymentDate.setDate(nextPaymentDate.getDate() + 30);
+    } else if (rolled.kind === "FUEL") {
+      const nextPaymentDate = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
       await db.collection("garages").updateOne(
         { discordId },
-        { 
-          $inc: { safeboxStock: rewardAmount },
+        {
+          $inc: { fuelStock: rolled.amount },
           $setOnInsert: {
-            userId: userDoc?._id || null,
+            userId: userDoc._id,
+            discordId,
+            fleetSlot: 1,
+            fleetSlotUsed: 0,
+            fleetSlotLevel: 1,
+            safeboxLevel: 1,
+            safeboxStock: 0,
+            fuelCapacity: 2000,
+            fuelTankLevel: 1,
+            operational_cost: 0,
+            fleet_operational_cost: 0,
+            fuel_operational_cost: 0,
+            safebox_operational_cost: 0,
+            next_payment_date: nextPaymentDate,
+            mechanics: { umum: null, ban: null, mesin: null },
+            status: "operational",
+            createdAt: now,
+          },
+        },
+        { upsert: true }
+      );
+    } else if (rolled.kind === "PENALTY_TICKET") {
+      const nextPaymentDate = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+      await db.collection("garages").updateOne(
+        { discordId },
+        {
+          $inc: { safeboxStock: rolled.amount },
+          $setOnInsert: {
+            userId: userDoc._id,
             discordId,
             fleetSlot: 1,
             fleetSlotUsed: 0,
@@ -143,27 +303,115 @@ export async function POST(request: Request) {
             fuel_operational_cost: 0,
             safebox_operational_cost: 0,
             next_payment_date: nextPaymentDate,
-            mechanics: {
-              umum: null,
-              ban: null,
-              mesin: null,
-            },
+            mechanics: { umum: null, ban: null, mesin: null },
             status: "operational",
-            createdAt: new Date(),
-          }
+            createdAt: now,
+          },
         },
         { upsert: true }
       );
+    } else if (rolled.kind === "VOUCHER" && rolled.voucher) {
+      const created = await grantVoucher({
+        userId: userDoc._id.toString(),
+        discordId,
+        guildId,
+        title: rolled.voucher.title,
+        description: rolled.voucher.description,
+        category: rolled.voucher.category,
+        discountType: rolled.voucher.discountType,
+        discountValue: rolled.voucher.discountValue,
+        maxDiscount: rolled.voucher.maxDiscount,
+        durationHours: rolled.voucher.durationHours,
+        source: "COUPON_EVENT",
+        expiresInDays: rolled.voucher.expiresInDays,
+        customCodePrefix: "CPN",
+      });
+      voucherCode = created?.code ? String(created.code) : null;
+
+      if (voucherCode) {
+        try {
+          await db.collection("coupons").updateOne(
+            { _id: coupon._id, "driverClaims.discordId": discordId },
+            { $set: { "driverClaims.$.voucherCode": voucherCode } }
+          );
+        } catch (metaErr) {
+          // Non-fatal: voucher sudah berhasil diterbitkan ke akun driver,
+          // jangan trigger rollback agar tidak terjadi duplikasi voucher.
+          console.error(
+            "[POST /api/coupons/claim] Non-fatal voucherCode metadata sync error:",
+            metaErr
+          );
+        }
+      }
     }
 
-    return NextResponse.json({ 
-      success: true, 
-      rewardText, 
-      type: coupon.type 
-    });
+    try {
+      revalidatePath("/coupons");
+      revalidatePath(`/coupons/${coupon.codeCoupon}`);
+      revalidatePath("/dashboard/currency");
+      revalidatePath("/dashboard/garage");
+      revalidatePath("/dashboard/vouchers");
+    } catch {
+      // Non-fatal
+    }
 
-  } catch (error: any) {
-    console.error("Claim Coupon Error:", error);
-    return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
+    return jsonNoCache({
+      success: true,
+      rewardText: rolled.label,
+      type: rolled.kind,
+      reward: {
+        kind: rolled.kind,
+        amount: rolled.amount,
+        label: rolled.label,
+        detail: rolled.detail,
+        voucherCode,
+        destinationHref: rolled.destinationHref,
+        destinationLabel: rolled.destinationLabel,
+      },
+    });
+  } catch (error) {
+    console.error("[POST /api/coupons/claim] Error:", error);
+
+    // AUTOMATIC ROLLBACK: kembalikan slot klaim agar driver tidak pernah terkunci bila gagal
+    if (isGateLocked && lockedCouponId && lockedDiscordId) {
+      try {
+        const client = await clientPromise;
+        const db = client.db();
+
+        const rollbackUpdate: Record<string, unknown> = {
+          $pull: { driverClaims: { discordId: lockedDiscordId } },
+        };
+        if (lockedNcDelta > 0) {
+          rollbackUpdate.$inc = { totalNcClaimed: -lockedNcDelta };
+        }
+
+        await db
+          .collection("coupons")
+          .updateOne({ _id: lockedCouponId as any }, rollbackUpdate);
+
+        if (walletCredited && lockedNcDelta > 0 && creditedGuildId) {
+          await db.collection("currencies").updateOne(
+            { userId: lockedDiscordId, guildId: creditedGuildId },
+            { $inc: { totalNC: -lockedNcDelta } }
+          );
+        }
+        console.warn(
+          `[POST /api/coupons/claim] Rollback berhasil untuk driver ${lockedDiscordId}`
+        );
+      } catch (rollbackErr) {
+        console.error(
+          "[POST /api/coupons/claim] CRITICAL Rollback failed:",
+          rollbackErr
+        );
+      }
+    }
+
+    return jsonNoCache(
+      {
+        error:
+          "Terjadi gangguan saat memproses hadiah kupon. Slot klaim kamu aman dikembalikan, silakan coba lagi.",
+      },
+      { status: 500 }
+    );
   }
 }
