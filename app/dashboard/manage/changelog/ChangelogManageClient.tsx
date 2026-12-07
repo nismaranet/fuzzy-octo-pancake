@@ -23,6 +23,7 @@ import {
   ChevronRight,
   AlertCircle,
   RefreshCw,
+  Bell,
 } from "lucide-react";
 import { showAlert, showConfirm } from "@/lib/dialog";
 import { NO_CACHE_FETCH_OPTIONS } from "@/lib/antiCache";
@@ -55,6 +56,7 @@ interface FormState {
   highlightFeatureUrl: string;
   highlightFeatureLabel: string;
   articleUrl: string;
+  sendNotification: boolean;
 }
 
 const SECTION_CONFIG: {
@@ -104,6 +106,7 @@ function createEmptyForm(defaultProduct: ChangelogProduct = "web"): FormState {
     highlightFeatureUrl: "",
     highlightFeatureLabel: "",
     articleUrl: "",
+    sendNotification: true,
   };
 }
 
@@ -140,6 +143,7 @@ export default function ChangelogManageClient({
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerTab, setDrawerTab] = useState<DrawerTab>("editor");
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingNotifiedAt, setEditingNotifiedAt] = useState<string | null>(null);
   const [form, setForm] = useState<FormState>(() => createEmptyForm("web"));
   const [isSaving, setIsSaving] = useState(false);
 
@@ -223,6 +227,7 @@ export default function ChangelogManageClient({
 
   const openCreateDrawer = () => {
     setEditingId(null);
+    setEditingNotifiedAt(null);
     setDrawerTab("editor");
     setForm(createEmptyForm(filterProduct === "all" ? "web" : filterProduct));
     setDrawerOpen(true);
@@ -230,6 +235,7 @@ export default function ChangelogManageClient({
 
   const openEditDrawer = (entry: SerializedChangelogEntry) => {
     setEditingId(entry._id);
+    setEditingNotifiedAt(entry.notifiedAt || null);
     setDrawerTab("editor");
     setForm({
       product: entry.product,
@@ -246,6 +252,7 @@ export default function ChangelogManageClient({
       highlightFeatureUrl: entry.highlightFeatureUrl || "",
       highlightFeatureLabel: entry.highlightFeatureLabel || "",
       articleUrl: entry.articleUrl || "",
+      sendNotification: !entry.notifiedAt,
     });
     setDrawerOpen(true);
   };
@@ -340,6 +347,8 @@ export default function ChangelogManageClient({
           highlightFeatureUrl: form.highlightFeatureUrl || null,
           highlightFeatureLabel: form.highlightFeatureLabel || null,
           articleUrl: form.articleUrl || null,
+          sendNotification:
+            form.status === "published" ? form.sendNotification : false,
         }),
       });
       const data = await res.json();
@@ -361,9 +370,12 @@ export default function ChangelogManageClient({
   const handleTogglePublish = async (entry: SerializedChangelogEntry) => {
     const nextStatus: ChangelogStatus =
       entry.status === "published" ? "draft" : "published";
+    const willNotify = nextStatus === "published" && !entry.notifiedAt;
     const confirmed = await showConfirm(
       nextStatus === "published"
-        ? `Publikasikan v${entry.version} (${CHANGELOG_PRODUCT_MAP[entry.product].label}) ke halaman /changelog publik?`
+        ? willNotify
+          ? `Publikasikan v${entry.version} (${CHANGELOG_PRODUCT_MAP[entry.product].label}) ke halaman /changelog publik dan kirim notifikasi global ke semua pengguna?`
+          : `Publikasikan kembali v${entry.version} (${CHANGELOG_PRODUCT_MAP[entry.product].label}) ke halaman /changelog publik?`
         : `Ubah v${entry.version} menjadi Draft (sembunyikan dari publik)?`,
       nextStatus === "published" ? "Publikasikan Rilis" : "Ubah ke Draft"
     );
@@ -378,7 +390,10 @@ export default function ChangelogManageClient({
           ...NO_CACHE_FETCH_OPTIONS.headers,
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ status: nextStatus }),
+        body: JSON.stringify({
+          status: nextStatus,
+          sendNotification: willNotify,
+        }),
       });
       const data = await res.json();
       if (!res.ok || !data.success) {
@@ -386,6 +401,12 @@ export default function ChangelogManageClient({
         return;
       }
       await refreshEntries();
+      if (data.notificationSent) {
+        await showAlert(
+          `Rilis v${entry.version} dipublikasikan dan notifikasi global sudah dikirim ke semua pengguna.`,
+          "Berhasil"
+        );
+      }
     } catch (err: any) {
       await showAlert(err?.message || "Terjadi kesalahan jaringan.", "Error");
     } finally {
@@ -1115,6 +1136,38 @@ export default function ChangelogManageClient({
                       </div>
                     </div>
                   </div>
+
+                  {/* Notifikasi Global ke Semua Pengguna */}
+                  {form.status === "published" && (
+                    <label className="flex items-start gap-3 p-3.5 rounded-xl border border-primary/25 bg-primary/5 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={form.sendNotification}
+                        onChange={(e) =>
+                          setForm((p) => ({
+                            ...p,
+                            sendNotification: e.target.checked,
+                          }))
+                        }
+                        className="mt-0.5 h-4 w-4 rounded border-border accent-primary cursor-pointer"
+                      />
+                      <div className="space-y-0.5 min-w-0">
+                        <p className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                          <Bell className="w-3.5 h-3.5 text-primary shrink-0" />
+                          <span>
+                            {editingNotifiedAt
+                              ? "Kirim ulang notifikasi global ke semua pengguna"
+                              : "Kirim notifikasi global ke semua pengguna"}
+                          </span>
+                        </p>
+                        <p className="text-[11px] text-muted-foreground leading-relaxed">
+                          {editingNotifiedAt
+                            ? `Notifikasi global untuk rilis ini sudah pernah dikirim pada ${formatShortDateWIB(editingNotifiedAt)}. Centang hanya jika ingin mengirim ulang.`
+                            : "Saat disimpan, seluruh pengguna akan menerima notifikasi lonceng di portal web yang langsung mengarah ke catatan perubahan ini."}
+                        </p>
+                      </div>
+                    </label>
+                  )}
 
                   {/* Judul */}
                   <div className="space-y-1.5">

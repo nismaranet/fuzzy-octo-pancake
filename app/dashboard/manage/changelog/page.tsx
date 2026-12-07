@@ -49,6 +49,7 @@ export default async function ManageChangelogPage() {
       highlightFeatureUrl: doc.highlightFeatureUrl || null,
       highlightFeatureLabel: doc.highlightFeatureLabel || null,
       publishedAt: doc.publishedAt ? new Date(doc.publishedAt).toISOString() : null,
+      notifiedAt: doc.notifiedAt ? new Date(doc.notifiedAt).toISOString() : null,
       createdAt: doc.createdAt ? new Date(doc.createdAt).toISOString() : undefined,
       updatedAt: doc.updatedAt ? new Date(doc.updatedAt).toISOString() : undefined,
     }))

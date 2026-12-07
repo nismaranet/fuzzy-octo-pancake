@@ -23,6 +23,7 @@ export interface IChangelogEntry extends Document {
   authorDiscordId?: string | null;
   updatedByDiscordId?: string | null;
   publishedAt?: Date | null;
+  notifiedAt?: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -75,6 +76,7 @@ const changelogEntrySchema = new Schema<IChangelogEntry>(
     authorDiscordId: { type: String, default: null, index: true },
     updatedByDiscordId: { type: String, default: null },
     publishedAt: { type: Date, default: null },
+    notifiedAt: { type: Date, default: null },
   },
   {
     timestamps: true,

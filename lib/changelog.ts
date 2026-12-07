@@ -61,8 +61,26 @@ export interface SerializedChangelogEntry {
   highlightFeatureUrl?: string | null;
   highlightFeatureLabel?: string | null;
   publishedAt?: string | null;
+  notifiedAt?: string | null;
   createdAt?: string;
   updatedAt?: string;
+}
+
+export function buildChangelogGlobalNotification(entry: {
+  product: ChangelogProduct;
+  version: string;
+  title: string;
+  summary: string;
+}) {
+  const productLabel =
+    CHANGELOG_PRODUCT_MAP[entry.product]?.label || "Nismara Transport";
+  const cleanVersion = normalizeVersion(entry.version);
+  const title = `Pembaruan ${productLabel} v${cleanVersion}`;
+  const rawBody = `${entry.title.trim()}. ${entry.summary.trim()}`;
+  const message =
+    rawBody.length > 240 ? `${rawBody.slice(0, 237).trimEnd()}...` : rawBody;
+  const link = `/changelog?tab=${entry.product}`;
+  return { title, message, link };
 }
 
 export function isValidChangelogProduct(val: unknown): val is ChangelogProduct {

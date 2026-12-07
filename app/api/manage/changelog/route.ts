@@ -8,7 +8,9 @@ import { jsonNoCache } from "@/lib/antiCache";
 import { checkRateLimit } from "@/lib/rateLimit";
 import { parseWIBDate } from "@/lib/utils";
 import ChangelogEntry from "@/lib/models/ChangelogEntry";
+import { sendGlobalNotification } from "@/lib/services/NotificationService";
 import {
+  buildChangelogGlobalNotification,
   isValidChangelogProduct,
   isValidVersionFormat,
   normalizeVersion,
@@ -104,6 +106,7 @@ export async function GET(req: NextRequest) {
         highlightFeatureUrl: doc.highlightFeatureUrl || null,
         highlightFeatureLabel: doc.highlightFeatureLabel || null,
         publishedAt: doc.publishedAt ? new Date(doc.publishedAt).toISOString() : null,
+        notifiedAt: doc.notifiedAt ? new Date(doc.notifiedAt).toISOString() : null,
         createdAt: doc.createdAt ? new Date(doc.createdAt).toISOString() : undefined,
         updatedAt: doc.updatedAt ? new Date(doc.updatedAt).toISOString() : undefined,
       }))
@@ -197,6 +200,8 @@ export async function POST(req: NextRequest) {
         : null;
 
     const status = body?.status === "published" ? "published" : "draft";
+    const shouldNotify =
+      status === "published" && body?.sendNotification !== false;
 
     await dbConnect();
 
@@ -214,7 +219,37 @@ export async function POST(req: NextRequest) {
       authorDiscordId: auth.discordId,
       updatedByDiscordId: auth.discordId,
       publishedAt: status === "published" ? new Date() : null,
+      notifiedAt: null,
     });
+
+    let notificationSent = false;
+    let notifiedAt: Date | null = null;
+    if (shouldNotify) {
+      try {
+        const notif = buildChangelogGlobalNotification({
+          product: created.product,
+          version: created.version,
+          title: created.title,
+          summary: created.summary,
+        });
+        const notifRes = await sendGlobalNotification(
+          notif.title,
+          notif.message,
+          "system",
+          notif.link
+        );
+        if (notifRes.success) {
+          notificationSent = true;
+          notifiedAt = new Date();
+          await ChangelogEntry.updateOne(
+            { _id: created._id },
+            { $set: { notifiedAt } }
+          );
+        }
+      } catch (notifErr) {
+        console.error("[POST /api/manage/changelog] Global notification error:", notifErr);
+      }
+    }
 
     try {
       revalidatePath("/changelog");
@@ -226,7 +261,10 @@ export async function POST(req: NextRequest) {
     return jsonNoCache(
       {
         success: true,
-        message: `Catatan perubahan v${version} berhasil disimpan.`,
+        notificationSent,
+        message: notificationSent
+          ? `Catatan perubahan v${version} berhasil disimpan dan notifikasi global dikirim ke semua pengguna.`
+          : `Catatan perubahan v${version} berhasil disimpan.`,
         entry: {
           _id: String(created._id),
           product: created.product,
@@ -240,6 +278,7 @@ export async function POST(req: NextRequest) {
           highlightFeatureUrl: created.highlightFeatureUrl || null,
           highlightFeatureLabel: created.highlightFeatureLabel || null,
           publishedAt: created.publishedAt ? created.publishedAt.toISOString() : null,
+          notifiedAt: notifiedAt ? notifiedAt.toISOString() : null,
         },
       },
       { status: 201 }

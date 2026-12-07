@@ -9,7 +9,9 @@ import { jsonNoCache } from "@/lib/antiCache";
 import { checkRateLimit } from "@/lib/rateLimit";
 import { parseWIBDate } from "@/lib/utils";
 import ChangelogEntry from "@/lib/models/ChangelogEntry";
+import { sendGlobalNotification } from "@/lib/services/NotificationService";
 import {
+  buildChangelogGlobalNotification,
   isValidChangelogProduct,
   isValidVersionFormat,
   normalizeVersion,
@@ -203,6 +205,50 @@ export async function PATCH(
       );
     }
 
+    const isFirstPublish =
+      updated.status === "published" &&
+      !existing.notifiedAt &&
+      body?.sendNotification !== false;
+    const isExplicitResend =
+      updated.status === "published" &&
+      Boolean(existing.notifiedAt) &&
+      body?.sendNotification === true;
+
+    let notificationSent = false;
+    let notifiedAtValue: Date | null = updated.notifiedAt
+      ? new Date(updated.notifiedAt)
+      : null;
+
+    if (isFirstPublish || isExplicitResend) {
+      try {
+        const notif = buildChangelogGlobalNotification({
+          product: updated.product,
+          version: updated.version,
+          title: updated.title,
+          summary: updated.summary,
+        });
+        const notifRes = await sendGlobalNotification(
+          notif.title,
+          notif.message,
+          "system",
+          notif.link
+        );
+        if (notifRes.success) {
+          notificationSent = true;
+          notifiedAtValue = new Date();
+          await ChangelogEntry.updateOne(
+            { _id: updated._id },
+            { $set: { notifiedAt: notifiedAtValue } }
+          );
+        }
+      } catch (notifErr) {
+        console.error(
+          "[PATCH /api/manage/changelog/[id]] Global notification error:",
+          notifErr
+        );
+      }
+    }
+
     try {
       revalidatePath("/changelog");
       revalidatePath("/");
@@ -212,7 +258,10 @@ export async function PATCH(
 
     return jsonNoCache({
       success: true,
-      message: `Catatan perubahan v${updated.version} berhasil diperbarui.`,
+      notificationSent,
+      message: notificationSent
+        ? `Catatan perubahan v${updated.version} berhasil diperbarui dan notifikasi global dikirim ke semua pengguna.`
+        : `Catatan perubahan v${updated.version} berhasil diperbarui.`,
       entry: {
         _id: String(updated._id),
         product: updated.product,
@@ -230,6 +279,7 @@ export async function PATCH(
         highlightFeatureUrl: updated.highlightFeatureUrl || null,
         highlightFeatureLabel: updated.highlightFeatureLabel || null,
         publishedAt: updated.publishedAt ? new Date(updated.publishedAt).toISOString() : null,
+        notifiedAt: notifiedAtValue ? notifiedAtValue.toISOString() : null,
       },
     });
   } catch (err: any) {
