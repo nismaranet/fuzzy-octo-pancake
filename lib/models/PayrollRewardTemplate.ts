@@ -2,6 +2,7 @@ import mongoose, { Schema, Document } from "mongoose";
 
 export type PayrollVoucherCategory =
   | "FLEET_MAINTENANCE"
+  | "STORING_DELIVERY"
   | "FLEET_BUY"
   | "MARKET_MOD"
   | "GARAGE_RENT"
@@ -45,6 +46,7 @@ export interface IPayrollRewardTemplate extends Document {
 
 export const PAYROLL_VOUCHER_CATEGORIES: PayrollVoucherCategory[] = [
   "FLEET_MAINTENANCE",
+  "STORING_DELIVERY",
   "FLEET_BUY",
   "MARKET_MOD",
   "GARAGE_RENT",

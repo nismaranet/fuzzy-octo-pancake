@@ -12,6 +12,14 @@ import { sendPersonalNotification } from "@/lib/services/NotificationService";
 import { revalidatePath } from "next/cache";
 import { jsonNoCache } from "@/lib/antiCache";
 import { FLEET_MAINTENANCE_INTERVALS, FLEET_PART_KEYS } from "@/lib/fleetMaintenance";
+import { getWebConfig } from "@/lib/webConfig";
+import {
+  buildStoringArchiveEmbed,
+  buildStoringStaffMentions,
+  deleteStoringTicketChannel,
+  postStoringDiscordMessage,
+} from "@/lib/storingDiscord";
+import { generateStoringOrderPdf } from "@/lib/storingPdf";
 
 import dbConnect from "@/lib/mongoose";
 const DISCORD_BOT_TOKEN = process.env.DISCORD_BOT_TOKEN;
@@ -96,7 +104,56 @@ async function completeOrder(order: any, now: Date) {
     `/dashboard/garage/fleet/${fleet?.get("id") || order.fleetId}`,
   ).catch((err) => console.error("Notification Error:", err));
 
-  if (DISCORD_BOT_TOKEN && order.discordChannelId) {
+  const isStoringOrder =
+    order.serviceMode === "storing_parts" || order.serviceMode === "storing_towing";
+
+  if (isStoringOrder) {
+    try {
+      const webConfig = await getWebConfig();
+      const logChannelId = webConfig.discordChannels.storingOrderChannelId;
+      const fleetLabel = `${fleet?.fleet_number || "-"} - ${fleet?.model?.name || fleet?.fleet_name || "Armada"}`;
+
+      if (logChannelId) {
+        const driverDoc = await User.findOne({ discordId: order.discordId }).lean();
+        let pdfBuf: Buffer | null = null;
+        try {
+          pdfBuf = await generateStoringOrderPdf({
+            order: order.toObject ? order.toObject() : order,
+            fleet: fleet?.toObject ? fleet.toObject() : fleet,
+            driver: driverDoc,
+            startedByName: order.storing?.serviceStartedByName || null,
+          });
+        } catch (pdfErr) {
+          console.error("[Cron Maintenance] BAST PDF error:", pdfErr);
+        }
+
+        await postStoringDiscordMessage(
+          logChannelId,
+          {
+            embeds: [
+              buildStoringArchiveEmbed({
+                order,
+                fleetLabel,
+                outcome: "completed",
+              }),
+            ],
+          },
+          pdfBuf
+            ? {
+                filename: `BAST-${order.storing?.spkNumber || order._id}.pdf`,
+                buffer: pdfBuf,
+              }
+            : undefined
+        );
+      }
+    } catch (archiveErr) {
+      console.error("[Cron Maintenance] Archive Storing error:", archiveErr);
+    }
+
+    if (order.discordChannelId) {
+      await deleteStoringTicketChannel(order.discordChannelId);
+    }
+  } else if (DISCORD_BOT_TOKEN && order.discordChannelId) {
     fetch(`https://discord.com/api/v10/channels/${order.discordChannelId}`, {
       method: "DELETE",
       headers: {
@@ -275,6 +332,47 @@ export async function GET(request: Request) {
     // 3. Process waiting queue for any available slot
     const promotedCount = await processWaitingQueue(now);
 
+    // 3b. SLA Reminder 1x untuk order Storing yang belum diambil melewati slaReminderHours
+    // (TANPA auto-release klaim — pelepasan klaim macet sepenuhnya di tangan Head/Staff of Storing)
+    let slaRemindedCount = 0;
+    try {
+      const webConfig = await getWebConfig();
+      const slaHours = Math.max(1, Number(webConfig.storingUnit?.rules?.slaReminderHours || 6));
+      const slaCutoff = new Date(now.getTime() - slaHours * 60 * 60 * 1000);
+
+      const overdueOpenOrders = await FleetMaintenanceOrder.find({
+        status: "open_for_storing",
+        createdAt: { $lte: slaCutoff },
+        "storing.slaRemindedAt": null,
+      }).populate("fleetId");
+
+      const staffMentions = buildStoringStaffMentions(webConfig);
+      for (const stOrder of overdueOpenOrders) {
+        const locked = await FleetMaintenanceOrder.updateOne(
+          { _id: stOrder._id, status: "open_for_storing", "storing.slaRemindedAt": null },
+          { $set: { "storing.slaRemindedAt": now } }
+        );
+        if (locked.modifiedCount === 0) continue;
+
+        const spk = stOrder.storing?.spkNumber || String(stOrder._id);
+        const fleetNum = (stOrder.fleetId as any)?.fleet_number || "-";
+        const route = `${stOrder.storing?.dispatchFromCity || "-"} -> ${stOrder.storing?.dispatchToCity || "-"}`;
+        const reminderMsg = `${staffMentions ? `${staffMentions} ` : ""}Pengingat SLA: Order Storing **${spk}** (Unit **${fleetNum}**, rute **${route}**) sudah menunggu lebih dari **${slaHours} jam** dan belum diambil oleh kru Storing.`;
+
+        if (stOrder.discordChannelId) {
+          await postStoringDiscordMessage(stOrder.discordChannelId, { content: reminderMsg });
+        }
+        if (webConfig.discordChannels.storingOrderChannelId) {
+          await postStoringDiscordMessage(webConfig.discordChannels.storingOrderChannelId, {
+            content: reminderMsg,
+          });
+        }
+        slaRemindedCount++;
+      }
+    } catch (slaErr) {
+      console.error("[Cron Maintenance] SLA Reminder Error:", slaErr);
+    }
+
     // 4. Check active fleets for maintenance needs
     const activeFleets = await Fleet.find({ status: "active" }).populate("model");
     let flaggedCount = 0;
@@ -320,6 +418,7 @@ export async function GET(request: Request) {
     try {
       revalidatePath("/dashboard/manage/fleet/service");
       revalidatePath("/dashboard/garage/fleet");
+      revalidatePath("/dashboard/storing");
     } catch (e) {
       console.error("Failed to revalidate maintenance cron paths", e);
     }
@@ -328,6 +427,7 @@ export async function GET(request: Request) {
       success: true,
       processedOrders: completedOrders.length,
       promotedWaitingOrders: promotedCount,
+      slaRemindedOrders: slaRemindedCount,
       flaggedFleets: flaggedCount,
     });
   } catch (error: any) {

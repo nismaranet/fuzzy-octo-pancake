@@ -1050,6 +1050,9 @@ export default function GiveawayFormClient({ initialData, isEdit }: GiveawayForm
                                 if (cat === "FLEET_MAINTENANCE") {
                                   item.voucherDiscountValue = 100;
                                   item.voucherDurationHours = 0;
+                                } else if (cat === "STORING_DELIVERY") {
+                                  item.voucherDiscountValue = 50;
+                                  item.voucherDurationHours = 0;
                                 } else if (cat === "NC_BOOSTER") {
                                   item.voucherDiscountValue = 50;
                                   item.voucherDurationHours = 24;
@@ -1075,6 +1078,7 @@ export default function GiveawayFormClient({ initialData, isEdit }: GiveawayForm
                             >
                               <option value="NC_BOOSTER">Booster NC</option>
                               <option value="FLEET_MAINTENANCE">Diskon Servis Armada</option>
+                              <option value="STORING_DELIVERY">Diskon Ongkir Storing Unit</option>
                               <option value="FLEET_BUY">Diskon Beli Armada</option>
                               <option value="GARAGE_RENT">Diskon Operasional Garasi</option>
                               <option value="MARKET_MOD">Diskon Mod Workshop</option>

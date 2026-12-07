@@ -426,6 +426,7 @@ export default function ManualVoucherClient({
               <option value="GARAGE_RENT">Diskon Operasional Garasi</option>
               <option value="FLEET_BUY">Diskon Beli Armada</option>
               <option value="FLEET_MAINTENANCE">Diskon Servis Armada</option>
+              <option value="STORING_DELIVERY">Diskon Ongkir Storing Unit</option>
               <option value="MARKET_MOD">Diskon Mod Workshop</option>
               <option value="NC_BOOSTER">Booster NC (Bonus Pendapatan)</option>
             </select>

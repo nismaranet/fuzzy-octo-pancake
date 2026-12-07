@@ -3,6 +3,7 @@ export type CommunityMarketItemType = "VOUCHER" | "PENALTY_TICKET";
 export type VoucherCategoryKey =
   | "FLEET_BUY"
   | "FLEET_MAINTENANCE"
+  | "STORING_DELIVERY"
   | "GARAGE_RENT"
   | "MARKET_MOD"
   | "NC_BOOSTER";
@@ -12,6 +13,7 @@ export function normalizeVoucherCategoryKey(cat?: string | null): VoucherCategor
   if (
     cat === "FLEET_BUY" ||
     cat === "FLEET_MAINTENANCE" ||
+    cat === "STORING_DELIVERY" ||
     cat === "MARKET_MOD" ||
     cat === "NC_BOOSTER"
   ) {
@@ -23,6 +25,7 @@ export function normalizeVoucherCategoryKey(cat?: string | null): VoucherCategor
 export const VOUCHER_CATEGORY_LABELS: Record<VoucherCategoryKey, string> = {
   FLEET_BUY: "Dealer Armada (Fleet Buy)",
   FLEET_MAINTENANCE: "Servis Armada (Maintenance)",
+  STORING_DELIVERY: "Ongkir Storing Unit",
   GARAGE_RENT: "Operasional Garasi (Sewa Bulanan)",
   MARKET_MOD: "Mod Workshop",
   NC_BOOSTER: "NC Booster",
@@ -31,6 +34,7 @@ export const VOUCHER_CATEGORY_LABELS: Record<VoucherCategoryKey, string> = {
 export const VOUCHER_CATEGORY_SHORT_LABELS: Record<VoucherCategoryKey, string> = {
   FLEET_BUY: "Dealer Armada",
   FLEET_MAINTENANCE: "Servis Armada",
+  STORING_DELIVERY: "Ongkir Storing",
   GARAGE_RENT: "Operasional Garasi",
   MARKET_MOD: "Mod Workshop",
   NC_BOOSTER: "NC Booster",
@@ -81,6 +85,7 @@ export interface CommunityMarketConfig {
   voucherCategories: {
     FLEET_BUY: PercentageCategoryPricing;
     FLEET_MAINTENANCE: PercentageCategoryPricing;
+    STORING_DELIVERY: PercentageCategoryPricing;
     GARAGE_RENT: PercentageCategoryPricing;
     MARKET_MOD: PercentageCategoryPricing;
     NC_BOOSTER: BoosterCategoryPricing;
@@ -121,6 +126,13 @@ export const DEFAULT_COMMUNITY_MARKET_CONFIG: CommunityMarketConfig = {
       baseMax: 1000,
       perPercentMax: 240,
       maxCap: 25000,
+      minRatioOfMax: 0.15,
+    },
+    STORING_DELIVERY: {
+      baseMin: 500,
+      baseMax: 1000,
+      perPercentMax: 150,
+      maxCap: 15000,
       minRatioOfMax: 0.15,
     },
     GARAGE_RENT: {
@@ -246,6 +258,10 @@ export function sanitizeCommunityMarketConfig(raw: any): CommunityMarketConfig {
       FLEET_MAINTENANCE: pctCat(
         raw?.voucherCategories?.FLEET_MAINTENANCE,
         d.voucherCategories.FLEET_MAINTENANCE
+      ),
+      STORING_DELIVERY: pctCat(
+        raw?.voucherCategories?.STORING_DELIVERY,
+        d.voucherCategories.STORING_DELIVERY
       ),
       GARAGE_RENT: pctCat(
         raw?.voucherCategories?.GARAGE_RENT ?? raw?.voucherCategories?.GARAGE_UPGRADE,
@@ -446,6 +462,11 @@ export function buildAutoVoucherTitle(params: {
     return val >= 100 && maxD === 0
       ? "Bebas Servis Armada (100%)"
       : `Diskon Servis Armada ${val}%${capSuffix}`;
+  }
+  if (cat === "STORING_DELIVERY") {
+    return val >= 100 && maxD === 0
+      ? "Bebas Ongkir Storing Unit (100%)"
+      : `Diskon Ongkir Storing ${val}%${capSuffix}`;
   }
   if (cat === "FLEET_BUY") {
     return `Diskon Beli Armada ${val}%${capSuffix}`;

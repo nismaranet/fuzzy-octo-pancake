@@ -7,6 +7,7 @@ import dbConnect from "@/lib/mongoose";
 
 export type VoucherCategory =
   | "FLEET_MAINTENANCE"
+  | "STORING_DELIVERY"
   | "FLEET_BUY"
   | "MARKET_MOD"
   | "GARAGE_RENT"
@@ -59,6 +60,7 @@ export async function grantVoucher(params: GrantVoucherParams) {
 
   const prefix = params.customCodePrefix || (
     params.category === "FLEET_MAINTENANCE" ? "SRV" :
+    params.category === "STORING_DELIVERY" ? "STR" :
     params.category === "FLEET_BUY" ? "FLT" :
     params.category === "NC_BOOSTER" ? "BST" :
     params.category === "MARKET_MOD" ? "MOD" : "GRG"
@@ -107,7 +109,7 @@ export async function grantVoucher(params: GrantVoucherParams) {
 export async function validateVoucher(
   voucherId: string | mongoose.Types.ObjectId,
   discordId: string | number,
-  category: "FLEET_MAINTENANCE" | "FLEET_BUY" | "MARKET_MOD" | "GARAGE_RENT" | "GARAGE_UPGRADE",
+  category: "FLEET_MAINTENANCE" | "STORING_DELIVERY" | "FLEET_BUY" | "MARKET_MOD" | "GARAGE_RENT" | "GARAGE_UPGRADE",
   eligibleAmount: number
 ) {
   await dbConnect();

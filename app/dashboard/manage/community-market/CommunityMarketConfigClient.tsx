@@ -40,8 +40,8 @@ interface Stats {
 }
 
 const PCT_CATEGORIES: Array<
-  "FLEET_BUY" | "FLEET_MAINTENANCE" | "GARAGE_RENT" | "MARKET_MOD"
-> = ["FLEET_BUY", "FLEET_MAINTENANCE", "GARAGE_RENT", "MARKET_MOD"];
+  "FLEET_BUY" | "FLEET_MAINTENANCE" | "STORING_DELIVERY" | "GARAGE_RENT" | "MARKET_MOD"
+> = ["FLEET_BUY", "FLEET_MAINTENANCE", "STORING_DELIVERY", "GARAGE_RENT", "MARKET_MOD"];
 
 export default function CommunityMarketConfigClient({
   initialConfig,
@@ -55,7 +55,7 @@ export default function CommunityMarketConfigClient({
   const [saving, setSaving] = useState(false);
 
   const updatePctCat = (
-    cat: "FLEET_BUY" | "FLEET_MAINTENANCE" | "GARAGE_RENT" | "MARKET_MOD",
+    cat: "FLEET_BUY" | "FLEET_MAINTENANCE" | "STORING_DELIVERY" | "GARAGE_RENT" | "MARKET_MOD",
     field: keyof PercentageCategoryPricing,
     value: number
   ) => {
@@ -123,6 +123,15 @@ export default function CommunityMarketConfigClient({
         range: calculateFairPriceRange(config, {
           itemType: "VOUCHER",
           category: "FLEET_MAINTENANCE",
+          discountType: "percentage",
+          discountValue: pct,
+        }),
+      })),
+      storingDelivery: [10, 25, 50, 100].map((pct) => ({
+        label: `Diskon ${pct}%`,
+        range: calculateFairPriceRange(config, {
+          itemType: "VOUCHER",
+          category: "STORING_DELIVERY",
           discountType: "percentage",
           discountValue: pct,
         }),
@@ -685,7 +694,7 @@ export default function CommunityMarketConfigClient({
               <Calculator className="w-4 h-4" />
               Live Price Range Simulator (Pratinjau Real-Time)
             </p>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
               <div className="space-y-1.5">
                 <p className="font-black text-teal-400">Dealer Armada (FLEET_BUY)</p>
                 {simulatorRows.fleetBuy.map((r) => (
@@ -701,6 +710,18 @@ export default function CommunityMarketConfigClient({
               <div className="space-y-1.5">
                 <p className="font-black text-emerald-400">Servis Armada (MAINTENANCE)</p>
                 {simulatorRows.maintenance.map((r) => (
+                  <div key={r.label} className="flex justify-between text-muted-foreground">
+                    <span>{r.label}</span>
+                    <span className="font-bold text-foreground tabular-nums">
+                      {formatNCWhole(r.range.minPrice)} – {formatNCWhole(r.range.maxPrice)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+
+              <div className="space-y-1.5">
+                <p className="font-black text-sky-400">Ongkir Storing Unit</p>
+                {simulatorRows.storingDelivery.map((r) => (
                   <div key={r.label} className="flex justify-between text-muted-foreground">
                     <span>{r.label}</span>
                     <span className="font-bold text-foreground tabular-nums">

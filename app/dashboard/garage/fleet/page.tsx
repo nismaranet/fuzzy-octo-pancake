@@ -82,7 +82,18 @@ export default async function FleetDashboardPage() {
           .collection("fleetmaintenanceorders")
           .find({
             fleetId: { $in: fleetObjectIds },
-            status: { $in: ["pending", "waiting", "in_service"] },
+            status: {
+              $in: [
+                "pending",
+                "processing",
+                "waiting",
+                "open_for_storing",
+                "storing_claimed",
+                "storing_in_transit",
+                "ready_to_service",
+                "in_service",
+              ],
+            },
           })
           .toArray()
       : [];
@@ -262,6 +273,9 @@ export default async function FleetDashboardPage() {
       rawStatus: String(fleet.status || "active"),
       serviceState,
       activeOrderStatus: activeOrder?.status || null,
+      lastLocationCity:
+        fleet.lastLocation?.cityName ||
+        (game === "ATS" ? "Los Angeles" : "Hannover"),
       maintenanceEndAt: activeOrder?.maintenanceEndAt
         ? new Date(activeOrder.maintenanceEndAt).toISOString()
         : null,

@@ -191,6 +191,17 @@ export async function DELETE(
       const maintenanceOrderIds = maintenanceOrders.map((m) => m._id);
 
       if (maintenanceOrderIds.length > 0) {
+        // Kumpulkan foto bukti RP Storing di R2 dari order yang akan dihapus
+        for (const mo of maintenanceOrders) {
+          if (Array.isArray(mo.storing?.progressNotes)) {
+            for (const note of mo.storing.progressNotes) {
+              if (isR2Url(note?.photoUrl)) {
+                await deleteFileFromR2(note.photoUrl).catch(() => null);
+              }
+            }
+          }
+        }
+
         // Bebaskan slot garageslots yang terkunci oleh order servis tersebut
         await db.collection("garageslots").updateMany(
           { currentOrderId: { $in: maintenanceOrderIds } },
@@ -333,6 +344,70 @@ export async function DELETE(
         $or: [{ discordId }, ...(userIdObj ? [{ userRef: userIdObj }] : [])],
       }),
     );
+
+    // --- Divisi Storing Unit: Lepas klaim aktif milik user lain + bersihkan foto R2 & anonimisasi referensi ---
+    try {
+      const activeStoringHeld = await db
+        .collection("fleetmaintenanceorders")
+        .find({
+          "storing.claimedByDiscordId": discordId,
+          status: { $in: ["storing_claimed", "storing_in_transit"] },
+        })
+        .toArray();
+
+      const purgeNow = new Date();
+      for (const held of activeStoringHeld) {
+        await db.collection("fleetmaintenanceorders").updateOne(
+          { _id: held._id },
+          {
+            $set: {
+              status: "open_for_storing",
+              "storing.claimedByDiscordId": null,
+              "storing.claimedByName": null,
+              "storing.claimedByRole": null,
+              "storing.claimedAt": null,
+              "storing.truckyJobId": null,
+              "storing.jobVerifiedAt": null,
+              "storing.estimatedArrivalAt": null,
+            },
+            $push: {
+              "storing.historyLog": {
+                action: "user_purged_release",
+                actorDiscordId: null,
+                actorName: "Sistem",
+                note: "Order dikembalikan ke antrean terbuka karena akun kru sebelumnya dihapus.",
+                at: purgeNow,
+              } as any,
+            },
+          }
+        );
+      }
+
+      // Hapus foto R2 dari catatan perjalanan yang ditulis oleh user ini pada order lain
+      const notesOwnedOrders = await db
+        .collection("fleetmaintenanceorders")
+        .find({ "storing.progressNotes.authorDiscordId": discordId })
+        .toArray();
+      for (const ord of notesOwnedOrders) {
+        for (const n of ord.storing?.progressNotes || []) {
+          if (String(n.authorDiscordId) === discordId && isR2Url(n.photoUrl)) {
+            await deleteFileFromR2(n.photoUrl).catch(() => null);
+          }
+        }
+      }
+
+      // Anonimisasi referensi kru di riwayat order selesai & users.storingDivision.assignedBy
+      await db.collection("fleetmaintenanceorders").updateMany(
+        { "storing.claimedByDiscordId": discordId },
+        { $set: { "storing.claimedByDiscordId": null, "storing.claimedByName": "Eks-Kru" } }
+      );
+      await db.collection("users").updateMany(
+        { "storingDivision.assignedBy": discordId },
+        { $set: { "storingDivision.assignedBy": null } }
+      );
+    } catch (storingPurgeErr) {
+      console.error("[Purge] Storing cleanup warning:", storingPurgeErr);
+    }
 
     // --- Ekonomi & Poin Penalti ---
     deletePromises.push(db.collection("currencies").deleteMany({ userId: discordId }));

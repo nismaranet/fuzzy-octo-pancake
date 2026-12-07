@@ -13,10 +13,12 @@ import {
   Calendar,
   Coins,
   ArrowLeft,
+  MapPin,
 } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import FleetMaintenanceClient from "./FleetMaintenanceClient";
+import StoringOrderTrackerClient from "./StoringOrderTrackerClient";
 import ToggleDriverClient from "./ToggleDriverClient";
 import FleetNameEditorClient from "./FleetNameEditorClient";
 import FleetImageEditorClient from "./FleetImageEditorClient";
@@ -170,11 +172,42 @@ export default async function FleetDetailPage({
   const needsTransmission = evaluation.parts.transmission.mustMaintain;
   const needsBrakes = evaluation.parts.brakes.mustMaintain;
 
-  // Check if there is already an ongoing or pending maintenance order
+  // Check if there is already an ongoing or pending maintenance/storing order
   const activeOrder = await db.collection("fleetmaintenanceorders").findOne({
     fleetId: fleet._id,
-    status: { $in: ["pending", "waiting", "in_service"] },
+    status: {
+      $in: [
+        "pending",
+        "processing",
+        "waiting",
+        "open_for_storing",
+        "storing_claimed",
+        "storing_in_transit",
+        "ready_to_service",
+        "in_service",
+      ],
+    },
   });
+
+  // Check if there is a recent completed Storing order awaiting driver rating
+  const unratedStoringOrder = !activeOrder
+    ? await db.collection("fleetmaintenanceorders").findOne(
+        {
+          fleetId: fleet._id,
+          serviceMode: { $in: ["storing_parts", "storing_towing"] },
+          status: "completed",
+          "storing.claimedByDiscordId": { $ne: null },
+          "storing.isSelfStoring": { $ne: true },
+          "storing.driverRating.score": null,
+        },
+        { sort: { updatedAt: -1 } }
+      )
+    : null;
+
+  const isActiveStoringOrder =
+    activeOrder &&
+    (activeOrder.serviceMode === "storing_parts" ||
+      activeOrder.serviceMode === "storing_towing");
 
   const rawGame = fleet.modelInfo?.game_id ?? fleet.game_id ?? 1;
   const isATS =
@@ -249,10 +282,18 @@ export default async function FleetDetailPage({
                 </p>
                 <p className="text-sm font-black uppercase">
                   {activeOrder.status === "pending"
-                    ? "Menunggu Konfirmasi Manager"
+                    ? "Menunggu Konfirmasi Staff"
                     : activeOrder.status === "waiting"
                       ? "Dalam Daftar Tunggu (Garasi)"
-                      : "Sedang Diservis"}
+                      : activeOrder.status === "open_for_storing"
+                        ? "Menunggu Kru Storing"
+                        : activeOrder.status === "storing_claimed"
+                          ? "Kru Storing Bersiap"
+                          : activeOrder.status === "storing_in_transit"
+                            ? "Kru Storing Dalam Perjalanan"
+                            : activeOrder.status === "ready_to_service"
+                              ? "Kru Tiba • Siap Servis"
+                              : "Sedang Diservis"}
                 </p>
                 {activeOrder.status === "in_service" &&
                   activeOrder.maintenanceEndAt && (
@@ -291,6 +332,20 @@ export default async function FleetDetailPage({
         </div>
       </div>
 
+      {/* STORING UNIT LIVE TRACKER / DRIVER RATING */}
+      {isActiveStoringOrder && (
+        <StoringOrderTrackerClient
+          order={JSON.parse(JSON.stringify(activeOrder))}
+          currentDiscordId={String(session.user.discordId)}
+        />
+      )}
+      {!isActiveStoringOrder && unratedStoringOrder && (
+        <StoringOrderTrackerClient
+          order={JSON.parse(JSON.stringify(unratedStoringOrder))}
+          currentDiscordId={String(session.user.discordId)}
+        />
+      )}
+
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* LEFT COL: Stats & Parts */}
         <div className="lg:col-span-1 space-y-6">
@@ -300,6 +355,18 @@ export default async function FleetDetailPage({
               Kendaraan
             </h2>
             <div className="space-y-4">
+              <div className="flex justify-between items-center pb-4 border-b border-border/30">
+                <span className="text-muted-foreground text-sm font-bold uppercase flex items-center gap-1.5">
+                  <MapPin size={14} className="text-primary" /> Lokasi Terakhir
+                </span>
+                <span className="font-bold text-sm text-right">
+                  {fleet.lastLocation?.cityName
+                    ? `${fleet.lastLocation.cityName}${fleet.lastLocation.country ? `, ${fleet.lastLocation.country}` : ""}`
+                    : isATS
+                      ? "Los Angeles (Kantor Pusat)"
+                      : "Hannover (Kantor Pusat)"}
+                </span>
+              </div>
               <div className="flex justify-between items-center pb-4 border-b border-border/30">
                 <span className="text-muted-foreground text-sm font-bold uppercase">
                   Odometer

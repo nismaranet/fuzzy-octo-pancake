@@ -4,6 +4,7 @@ export type CouponVoucherCategory =
   | "NC_BOOSTER"
   | "FLEET_BUY"
   | "FLEET_MAINTENANCE"
+  | "STORING_DELIVERY"
   | "MARKET_MOD"
   | "GARAGE_RENT"
   | "GARAGE_UPGRADE";
@@ -85,6 +86,7 @@ export const VOUCHER_CATEGORY_LABELS: Record<CouponVoucherCategory, string> = {
   NC_BOOSTER: "Booster NC",
   FLEET_BUY: "Diskon Beli Fleet",
   FLEET_MAINTENANCE: "Diskon Servis Armada",
+  STORING_DELIVERY: "Diskon Ongkir Storing Unit",
   MARKET_MOD: "Diskon Mod Market",
   GARAGE_RENT: "Diskon Sewa Garasi",
   GARAGE_UPGRADE: "Diskon Upgrade Garasi",

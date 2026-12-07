@@ -58,6 +58,32 @@ const userSchema = new mongoose.Schema(
       reason: { type: String, default: null },
     },
 
+    storingDivision: {
+      role: {
+        type: String,
+        enum: ["none", "member", "staff", "head"],
+        default: "none",
+        index: true,
+      },
+      assignedBy: { type: String, default: null },
+      assignedAt: { type: Date, default: null },
+      cooldownUntil: { type: Date, default: null },
+      cooldownReason: { type: String, default: null },
+      cooldownByDiscordId: { type: String, default: null },
+      cooldownHistory: [
+        {
+          durationHours: { type: Number, required: true },
+          reason: { type: String, required: true },
+          issuedByDiscordId: { type: String, required: true },
+          issuedByName: { type: String, required: true },
+          issuedAt: { type: Date, required: true },
+          expiresAt: { type: Date, required: true },
+          liftedEarlyAt: { type: Date, default: null },
+          liftedByDiscordId: { type: String, default: null },
+        },
+      ],
+    },
+
     accountHold: {
       status: { type: Boolean, default: false },
       reason: {

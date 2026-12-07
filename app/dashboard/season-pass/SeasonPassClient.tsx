@@ -530,6 +530,8 @@ export default function SeasonPassClient({
           return <Zap className={`text-amber-400 ${size}`} />;
         if (r.voucherCategory === "FLEET_MAINTENANCE")
           return <Wrench className={`text-emerald-400 ${size}`} />;
+        if (r.voucherCategory === "STORING_DELIVERY")
+          return <Truck className={`text-teal-400 ${size}`} />;
         return <Truck className={`text-teal-400 ${size}`} />;
       case "NPLUS_TRIAL":
         return <Crown className={`text-emerald-400 ${size}`} />;

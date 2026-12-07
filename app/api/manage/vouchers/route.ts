@@ -23,6 +23,7 @@ const GUILD_ID =
 const VALID_CATEGORIES: VoucherCategory[] = [
   "NC_BOOSTER",
   "FLEET_MAINTENANCE",
+  "STORING_DELIVERY",
   "FLEET_BUY",
   "GARAGE_RENT",
   "MARKET_MOD",

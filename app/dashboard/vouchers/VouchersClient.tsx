@@ -294,6 +294,16 @@ export default function VouchersClient({
           isBooster: false,
           isGarageRent: false,
         };
+      case "STORING_DELIVERY":
+        return {
+          label: "Ongkir Storing Unit",
+          icon: Truck,
+          color: "text-violet-400 bg-violet-500/10 border-violet-500/30",
+          link: "/dashboard/garage/fleet",
+          actionLabel: "Buka Armada",
+          isBooster: false,
+          isGarageRent: false,
+        };
       case "FLEET_BUY":
         return {
           label: "Dealer Armada",
@@ -437,6 +447,7 @@ export default function VouchersClient({
             <option value="ALL">Semua Kategori</option>
             <option value="NC_BOOSTER">⚡ NC Booster</option>
             <option value="FLEET_MAINTENANCE">Servis Armada</option>
+            <option value="STORING_DELIVERY">Ongkir Storing Unit</option>
             <option value="FLEET_BUY">Pembelian Armada</option>
             <option value="GARAGE_RENT">Operasional Garasi</option>
             <option value="MARKET_MOD">Mod Market</option>

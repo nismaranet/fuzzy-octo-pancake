@@ -509,6 +509,7 @@ export function buildBuyOrderTitle(
   const catNames: Record<string, string> = {
     FLEET_BUY: "Voucher Dealer Armada",
     FLEET_MAINTENANCE: "Voucher Servis Armada",
+    STORING_DELIVERY: "Voucher Ongkir Storing Unit",
     GARAGE_RENT: "Voucher Operasional Garasi",
     GARAGE_UPGRADE: "Voucher Operasional Garasi",
     MARKET_MOD: "Voucher Mod Workshop",

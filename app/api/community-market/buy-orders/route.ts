@@ -235,6 +235,7 @@ export async function POST(request: Request) {
       const validCats = [
         "FLEET_BUY",
         "FLEET_MAINTENANCE",
+        "STORING_DELIVERY",
         "GARAGE_RENT",
         "MARKET_MOD",
         "NC_BOOSTER",

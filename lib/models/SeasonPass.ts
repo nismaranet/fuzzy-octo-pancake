@@ -5,7 +5,7 @@ export interface RewardItem {
   title: string;
   description?: string;
   amount?: number; // For NC, Fuel, Safebox Ticket, or NPlus Trial Days
-  voucherCategory?: "FLEET_MAINTENANCE" | "FLEET_BUY" | "NC_BOOSTER" | "MARKET_MOD" | "GARAGE_RENT" | "GARAGE_UPGRADE";
+  voucherCategory?: "FLEET_MAINTENANCE" | "STORING_DELIVERY" | "FLEET_BUY" | "NC_BOOSTER" | "MARKET_MOD" | "GARAGE_RENT" | "GARAGE_UPGRADE";
   voucherDiscountType?: "percentage" | "fixed";
   voucherDiscountValue?: number; // e.g. 25, 50, 100
   voucherMaxDiscount?: number; // 0 = Unlimited

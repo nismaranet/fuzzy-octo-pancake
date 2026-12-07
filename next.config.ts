@@ -1,6 +1,7 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  serverExternalPackages: ["pdfkit"],
   // Matikan client-side router cache untuk dynamic routes agar data selalu fresh saat navigasi
   experimental: {
     staleTimes: {

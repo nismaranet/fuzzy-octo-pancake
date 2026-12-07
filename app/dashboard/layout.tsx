@@ -1,7 +1,9 @@
 import DashboardSidebar from "@/components/DashboardSidebar";
 import DriverAccessBlocker from "@/components/DriverAccessBlocker";
 import { getSeasonPassFeatureStatus } from "@/lib/seasonPass";
-import { isWebOwner } from "@/lib/webConfig";
+import { getWebConfig, isWebOwner } from "@/lib/webConfig";
+import { getStoringAccessForUser } from "@/lib/storingAuth";
+import clientPromise from "@/lib/mongodb";
 
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/app/api/auth/[...nextauth]/route";
@@ -44,10 +46,47 @@ export default async function DashboardLayout({
     );
   }
 
-  const [featureStatus, isOwner] = await Promise.all([
+  const [featureStatus, isOwner, webConfig, storingAccess] = await Promise.all([
     getSeasonPassFeatureStatus(),
     isWebOwner(session.user?.discordId),
+    getWebConfig(),
+    getStoringAccessForUser(
+      session.user?.discordId ? String(session.user.discordId) : null,
+      session.user?.role,
+      {
+        checkDiscordLive: false,
+      }
+    ),
   ]);
+
+  let hasRemainingStoringOrders = false;
+  if (storingAccess.canAccessPortal && !webConfig.storingUnit.enabled) {
+    try {
+      const client = await clientPromise;
+      const cnt = await client
+        .db()
+        .collection("fleetmaintenanceorders")
+        .countDocuments({
+          serviceMode: { $in: ["storing_parts", "storing_towing"] },
+          status: {
+            $in: [
+              "open_for_storing",
+              "storing_claimed",
+              "storing_in_transit",
+              "ready_to_service",
+            ],
+          },
+        });
+      hasRemainingStoringOrders = cnt > 0;
+    } catch {
+      hasRemainingStoringOrders = false;
+    }
+  }
+
+  const showStoringMenu =
+    storingAccess.canManageCrew ||
+    (storingAccess.canAccessPortal &&
+      (webConfig.storingUnit.enabled || hasRemainingStoringOrders));
 
   return (
     <>
@@ -58,6 +97,8 @@ export default async function DashboardLayout({
           isOwner={isOwner}
           isSeasonPassEnabled={featureStatus.isEnabled}
           isTrackerEnabled={Boolean(session.user?.test_participation)}
+          showStoringMenu={showStoringMenu}
+          storingRole={storingAccess.tier}
         />
 
         {/* Main Content Area */}
