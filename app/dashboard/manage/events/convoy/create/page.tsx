@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { createConvoy } from "@/app/actions/convoyActions";
 import {
   Image as ImageIcon,
@@ -18,6 +19,7 @@ import { showAlert } from "@/lib/dialog";
 
 
 export default function CreateConvoyPage() {
+  const router = useRouter();
   const { data: session } = useSession();
   const [convoyName, setConvoyName] = useState("");
   const [convoyUri, setConvoyUri] = useState("");
@@ -115,9 +117,21 @@ export default function CreateConvoyPage() {
               setIsUploading(false);
             }
             
-            await createConvoy(formData);
+            const res = await createConvoy(formData);
+            if (!res?.success) {
+              await showAlert(
+                res?.error || "Terjadi kesalahan sistem saat menyimpan convoy.",
+              );
+              setLoading(false);
+              setIsUploading(false);
+              return;
+            }
+            router.push("/convoy");
+            router.refresh();
           } catch (err: any) {
-            showAlert(err.message || "Terjadi kesalahan sistem saat menyimpan convoy.");
+            await showAlert(
+              err?.message || "Terjadi kesalahan sistem saat menyimpan convoy.",
+            );
             setLoading(false);
             setIsUploading(false);
           }

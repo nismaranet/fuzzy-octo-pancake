@@ -100,10 +100,21 @@ export default function EditConvoyForm({ convoy, participantUsers = [] }: { conv
             setIsUploading(false);
           }
 
-          await updateConvoy(convoy._id.toString(), formData);
+          const res = await updateConvoy(convoy._id.toString(), formData);
+          if (!res?.success) {
+            await showAlert(
+              res?.error || "Terjadi kesalahan sistem saat memperbarui convoy.",
+            );
+            setLoading(false);
+            setIsUploading(false);
+            return;
+          }
           router.push("/dashboard/manage/events/convoy");
+          router.refresh();
         } catch (err: any) {
-          showAlert(err.message || "Terjadi kesalahan sistem saat memperbarui convoy.");
+          await showAlert(
+            err?.message || "Terjadi kesalahan sistem saat memperbarui convoy.",
+          );
           setLoading(false);
           setIsUploading(false);
         }

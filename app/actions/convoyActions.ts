@@ -2,7 +2,6 @@
 
 import clientPromise from "@/lib/mongodb";
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
 import { getServerSession } from "next-auth";
 import { ObjectId } from "mongodb";
 import { authOptions } from "@/app/api/auth/[...nextauth]/route";
@@ -199,11 +198,16 @@ export async function createConvoy(formData: FormData) {
     }
   } catch (error) {
     console.error("Gagal membuat convoy:", error);
-    throw new Error("Gagal menyimpan data convoy ke database");
+    return {
+      success: false,
+      error: "Gagal menyimpan data convoy ke database",
+    };
   }
 
   revalidatePath("/convoy");
-  redirect("/convoy");
+  revalidatePath("/dashboard/manage/events/convoy");
+  revalidatePath("/calendar");
+  return { success: true };
 }
 
 export async function rsvpConvoyAction(convoyId: string) {
@@ -343,11 +347,15 @@ export async function updateConvoy(convoyId: string, formData: FormData) {
 
   const meetupDate = rawData.meetupDate ? new Date(meetupDateTime) : null;
   const startDate = rawData.startDate ? new Date(startDateTime) : null;
+  let existingConvoyUri: string | null = null;
 
   try {
     const existingConvoy = await db
       .collection("convoylobby")
       .findOne({ _id: new ObjectId(convoyId) });
+    existingConvoyUri = existingConvoy?.convoyUri
+      ? String(existingConvoy.convoyUri)
+      : null;
 
     await db.collection("convoylobby").updateOne(
       { _id: new ObjectId(convoyId) },
@@ -393,11 +401,19 @@ export async function updateConvoy(convoyId: string, formData: FormData) {
     }
   } catch (error) {
     console.error("Gagal update convoy:", error);
-    throw new Error("Gagal memperbarui data convoy");
+    return {
+      success: false,
+      error: "Gagal memperbarui data convoy",
+    };
   }
 
   revalidatePath(`/dashboard/manage/events/convoy`);
-  redirect(`/dashboard/manage/events/convoy`);
+  revalidatePath(`/convoy`);
+  if (existingConvoyUri) {
+    revalidatePath(`/convoy/${existingConvoyUri}`);
+  }
+  revalidatePath(`/calendar`);
+  return { success: true };
 }
 
 export async function claimConvoyRewardAction(convoyId: string) {

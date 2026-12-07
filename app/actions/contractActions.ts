@@ -3,7 +3,6 @@
 import clientPromise from "@/lib/mongodb";
 import { ObjectId } from "mongodb";
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
 import { deleteFileFromR2 } from "@/lib/r2";
 import { parseWIBDate } from "@/lib/utils";
 
@@ -343,11 +342,13 @@ export async function updateContractAction(
   const db = client.db();
 
   const rawData = Object.fromEntries(formData.entries());
+  let existingSlug: string | null = null;
 
   try {
     const existingContract = await db
       .collection("contracts")
       .findOne({ _id: new ObjectId(contractId) });
+    existingSlug = existingContract?.slug ? String(existingContract.slug) : null;
 
     const contractCategory: ContractCategory =
       String(rawData.contractCategory || existingContract?.contractCategory || "truck") === "coach"
@@ -443,17 +444,24 @@ export async function updateContractAction(
   } catch (error: any) {
     console.error("Gagal update kontrak:", error);
     if (error?.code === 11000) {
-      throw new Error(
-        "Sudah ada kontrak aktif lain dengan game dan kategori yang sama."
-      );
+      return {
+        success: false,
+        error: "Sudah ada kontrak aktif lain dengan game dan kategori yang sama.",
+      };
     }
-    throw new Error(error?.message || "Gagal memperbarui data kontrak");
+    return {
+      success: false,
+      error: error?.message || "Gagal memperbarui data kontrak",
+    };
   }
 
   revalidatePath("/dashboard/manage/events/contracts");
   revalidatePath("/special-contracts");
+  if (existingSlug) {
+    revalidatePath(`/special-contracts/${existingSlug}`);
+  }
   revalidatePath("/calendar");
-  redirect("/dashboard/manage/events/contracts");
+  return { success: true };
 }
 
 export async function closeContractAction(contractId: string) {

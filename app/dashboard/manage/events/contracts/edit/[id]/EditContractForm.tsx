@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { updateContractAction } from "@/app/actions/contractActions";
 import Link from "next/link";
 import { Briefcase, Save, ArrowLeft, Loader2, Truck, Bus } from "lucide-react";
@@ -9,6 +10,7 @@ import { showAlert } from "@/lib/dialog";
 import CityMultiSelect from "@/components/contracts/CityMultiSelect";
 
 export default function EditContractForm({ contract }: { contract: any }) {
+  const router = useRouter();
   const [loading, setLoading] = useState(false);
 
   const initialDate = formatWIBDateTimeLocal(contract.endAt);
@@ -72,9 +74,16 @@ export default function EditContractForm({ contract }: { contract: any }) {
             data.set("gradeABonusPct", String(formData.gradeABonusPct));
             data.set("gradeSBonusPct", String(formData.gradeSBonusPct));
             data.set("requireRealMiles", String(formData.requireRealMiles));
-            await updateContractAction(contract._id, data);
+            const res = await updateContractAction(contract._id, data);
+            if (!res?.success) {
+              await showAlert(res?.error || "Gagal memperbarui data kontrak.");
+              setLoading(false);
+              return;
+            }
+            router.push("/dashboard/manage/events/contracts");
+            router.refresh();
           } catch (err: any) {
-            await showAlert(err.message || "Gagal memperbarui data kontrak.");
+            await showAlert(err?.message || "Gagal memperbarui data kontrak.");
             setLoading(false);
           }
         }}
