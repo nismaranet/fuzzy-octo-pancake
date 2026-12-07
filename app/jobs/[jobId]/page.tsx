@@ -780,6 +780,15 @@ export default async function JobDetailPage(props: {
                         color="text-yellow-600 dark:text-yellow-400"
                       />
                       <BreakdownRow
+                        label={
+                          localJob?.drivingScoreBonusMeta?.specialGrade
+                            ? `Bonus Driving Score Kontrak (Grade ${localJob.drivingScoreBonusMeta.specialGrade}${localJob.drivingScoreBonusMeta.specialPercent ? ` +${localJob.drivingScoreBonusMeta.specialPercent}%` : ""})`
+                            : "Bonus Driving Score Kontrak"
+                        }
+                        value={localJob?.nc?.specialDrivingScore}
+                        color="text-emerald-600 dark:text-emerald-400"
+                      />
+                      <BreakdownRow
                         label="Hardcore Bonus"
                         value={localJob?.nc?.hardcore}
                         color="text-purple-600 dark:text-purple-400"
@@ -788,6 +797,15 @@ export default async function JobDetailPage(props: {
                         label="Event Bonus"
                         value={localJob?.nc?.event}
                         color="text-blue-600 dark:text-blue-400"
+                      />
+                      <BreakdownRow
+                        label={
+                          localJob?.drivingScoreBonusMeta?.eventGrade
+                            ? `Bonus Driving Score Event (Grade ${localJob.drivingScoreBonusMeta.eventGrade}${localJob.drivingScoreBonusMeta.eventPercent ? ` +${localJob.drivingScoreBonusMeta.eventPercent}%` : ""})`
+                            : "Bonus Driving Score Event"
+                        }
+                        value={localJob?.nc?.eventDrivingScore}
+                        color="text-emerald-600 dark:text-emerald-400"
                       />
                       <BreakdownRow
                         label="TruckersMP Bonus"

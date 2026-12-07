@@ -313,8 +313,8 @@ export default async function ContractDetailPage(props: {
     },
     {
       num: "05",
-      title: "Akun driver terhubung dan peringkat berdasarkan NC",
-      body: "Pastikan akun Trucky kamu sudah terdaftar di Nismara Transport sebelum memulai pekerjaan. Bonus Hardcore dan Event Multiplier aktif tetap dihitung terpisah, dan papan peringkat diurutkan dari total NC terkumpul.",
+      title: "Akun driver terhubung dan peringkat murni dari NC kontrak",
+      body: "Pastikan akun Trucky kamu sudah terdaftar di Nismara Transport sebelum memulai pekerjaan. Papan peringkat diurutkan murni dari NC Special Contract (2x Base NC beserta bonus Driving Score Grade A/S jika aktif), tanpa menyertakan bonus Nismara+, Server Booster, Event Boost, Hardcore, maupun Personal Boost agar adil bagi semua driver.",
     },
   ];
 
@@ -535,15 +535,20 @@ export default async function ContractDetailPage(props: {
           {/* Left: Contributors Leaderboard */}
           <section className="lg:col-span-7 xl:col-span-8 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <Award className="w-5 h-5 text-amber-500" aria-hidden="true" />
-                <h2 className="text-xl font-bold text-foreground">
-                  {isHistory ? "Peringkat Akhir Kontributor" : "Papan Kontributor"}
-                </h2>
+              <div className="space-y-0.5">
+                <div className="flex items-center gap-2.5">
+                  <Award className="w-5 h-5 text-amber-500" aria-hidden="true" />
+                  <h2 className="text-xl font-bold text-foreground">
+                    {isHistory ? "Peringkat Akhir Kontributor" : "Papan Kontributor"}
+                  </h2>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Peringkat dihitung murni dari NC Special Contract (tanpa bonus Nismara+, Server Booster, atau bonus lain).
+                </p>
               </div>
               {totalNCEarned > 0 && (
                 <p className="text-xs font-medium text-muted-foreground">
-                  Total NC terkumpul:{" "}
+                  Total NC kontrak:{" "}
                   <strong className="text-foreground font-mono tabular-nums">
                     {totalNCEarned.toLocaleString("id-ID", {
                       minimumFractionDigits: 2,
