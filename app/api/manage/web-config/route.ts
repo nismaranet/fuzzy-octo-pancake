@@ -5,11 +5,16 @@ import clientPromise from "@/lib/mongodb";
 import { jsonNoCache } from "@/lib/antiCache";
 import {
   DEFAULT_REWIND_2026_RELEASE_AT,
+  DEFAULT_STORING_HUBS,
+  DEFAULT_STORING_UNIT_CONFIG,
   WEB_CONFIG_DB_KEY,
   getWebConfig,
   invalidateWebConfigCache,
   isWebOwner,
   type SeasonThemeMode,
+  type StoringBillingMode,
+  type StoringHubConfig,
+  type StoringUnitConfig,
   type WebConfig,
 } from "@/lib/webConfig";
 
@@ -70,10 +75,149 @@ export async function PUT(request: Request) {
     const body = await request.json();
     const errors: string[] = [];
 
+    const existingConfig = await getWebConfig(true);
+
     const check = (val: any, label: string, required = false) => {
       const res = cleanSnowflake(val, label, required);
       if (res.error) errors.push(res.error);
       return res.value;
+    };
+
+    const parseStoringUnit = (): StoringUnitConfig => {
+      const raw = body?.storingUnit;
+      if (!raw || typeof raw !== "object") {
+        return existingConfig.storingUnit;
+      }
+
+      const clampNum = (v: unknown, fb: number, min: number, max: number) => {
+        const n = Number(v);
+        if (!Number.isFinite(n)) return fb;
+        return Math.max(min, Math.min(max, n));
+      };
+
+      const prev = existingConfig.storingUnit;
+      const billingMode: StoringBillingMode =
+        raw.billingMode === "company_subsidized" ||
+        raw.billingMode === "split" ||
+        raw.billingMode === "driver_pays"
+          ? raw.billingMode
+          : prev.billingMode;
+
+      const rawBounds = raw.pricingBounds || prev.pricingBounds;
+      const pricingBounds = {
+        maintenanceBaseMin: Math.round(clampNum(rawBounds.maintenanceBaseMin, prev.pricingBounds.maintenanceBaseMin, 0, 100000)),
+        maintenanceBaseMax: Math.round(clampNum(rawBounds.maintenanceBaseMax, prev.pricingBounds.maintenanceBaseMax, 0, 100000)),
+        maintenanceRateMin: Number(clampNum(rawBounds.maintenanceRateMin, prev.pricingBounds.maintenanceRateMin, 0, 500).toFixed(2)),
+        maintenanceRateMax: Number(clampNum(rawBounds.maintenanceRateMax, prev.pricingBounds.maintenanceRateMax, 0, 500).toFixed(2)),
+        towingBaseMin: Math.round(clampNum(rawBounds.towingBaseMin, prev.pricingBounds.towingBaseMin, 0, 100000)),
+        towingBaseMax: Math.round(clampNum(rawBounds.towingBaseMax, prev.pricingBounds.towingBaseMax, 0, 100000)),
+        towingRateMin: Number(clampNum(rawBounds.towingRateMin, prev.pricingBounds.towingRateMin, 0, 500).toFixed(2)),
+        towingRateMax: Number(clampNum(rawBounds.towingRateMax, prev.pricingBounds.towingRateMax, 0, 500).toFixed(2)),
+        maxFeeCapLimit: Math.round(clampNum(rawBounds.maxFeeCapLimit, prev.pricingBounds.maxFeeCapLimit, 0, 200000)),
+      };
+
+      if (pricingBounds.maintenanceBaseMin > pricingBounds.maintenanceBaseMax) {
+        errors.push("Plafon minimum base fee servis tidak boleh lebih besar dari maksimum.");
+      }
+      if (pricingBounds.maintenanceRateMin > pricingBounds.maintenanceRateMax) {
+        errors.push("Plafon minimum tarif per km servis tidak boleh lebih besar dari maksimum.");
+      }
+      if (pricingBounds.towingBaseMin > pricingBounds.towingBaseMax) {
+        errors.push("Plafon minimum base fee towing tidak boleh lebih besar dari maksimum.");
+      }
+      if (pricingBounds.towingRateMin > pricingBounds.towingRateMax) {
+        errors.push("Plafon minimum tarif per km towing tidak boleh lebih besar dari maksimum.");
+      }
+
+      const rawPricing = raw.pricing || prev.pricing;
+      const pricing = {
+        maintenanceBaseFee: Math.round(clampNum(rawPricing.maintenanceBaseFee, prev.pricing.maintenanceBaseFee, 0, 100000)),
+        maintenanceRatePerKm: Number(clampNum(rawPricing.maintenanceRatePerKm, prev.pricing.maintenanceRatePerKm, 0, 500).toFixed(2)),
+        maintenanceMaxFee: Math.round(clampNum(rawPricing.maintenanceMaxFee, prev.pricing.maintenanceMaxFee, 0, 200000)),
+        towingBaseFee: Math.round(clampNum(rawPricing.towingBaseFee, prev.pricing.towingBaseFee, 0, 100000)),
+        towingRatePerKm: Number(clampNum(rawPricing.towingRatePerKm, prev.pricing.towingRatePerKm, 0, 500).toFixed(2)),
+        towingMaxFee: Math.round(clampNum(rawPricing.towingMaxFee, prev.pricing.towingMaxFee, 0, 200000)),
+      };
+
+      const rawHubs = Array.isArray(raw.hubs) ? raw.hubs : prev.hubs;
+      const hubs: StoringHubConfig[] = rawHubs
+        .filter((h: any) => h && typeof h === "object" && String(h.cityName || "").trim())
+        .slice(0, 30)
+        .map((h: any, idx: number) => {
+          const gameId: "1" | "2" = String(h.gameId) === "2" ? "2" : "1";
+          const cityName = String(h.cityName).trim();
+          const cityInGameId =
+            String(h.cityInGameId || "")
+              .trim()
+              .toLowerCase() ||
+            cityName
+              .toLowerCase()
+              .replace(/[^a-z0-9]+/g, "_")
+              .replace(/^_+|_+$/g, "");
+          return {
+            id:
+              String(h.id || "").trim() ||
+              `${gameId === "2" ? "ats" : "ets2"}-${cityInGameId}-${idx}`,
+            gameId,
+            cityName,
+            cityInGameId,
+            label: String(h.label || "").trim() || `Hub ${cityName}`,
+            isMainHq: Boolean(h.isMainHq),
+            supportsMaintenance:
+              typeof h.supportsMaintenance === "boolean" ? h.supportsMaintenance : true,
+            supportsReplace:
+              typeof h.supportsReplace === "boolean" ? h.supportsReplace : true,
+            enabled: typeof h.enabled === "boolean" ? h.enabled : true,
+          };
+        });
+
+      const finalHubs = hubs.length > 0 ? hubs : DEFAULT_STORING_HUBS.map((h) => ({ ...h }));
+
+      const rawSelf = raw.selfStoring || prev.selfStoring;
+      const selfStoring = {
+        allowed: typeof rawSelf.allowed === "boolean" ? rawSelf.allowed : prev.selfStoring.allowed,
+        payoutPercent: Math.round(clampNum(rawSelf.payoutPercent, prev.selfStoring.payoutPercent, 0, 100)),
+        policyNote:
+          typeof rawSelf.policyNote === "string"
+            ? rawSelf.policyNote.trim().slice(0, 300)
+            : prev.selfStoring.policyNote,
+        updatedByDiscordId: prev.selfStoring.updatedByDiscordId || String(actorId),
+        updatedAt: prev.selfStoring.updatedAt || new Date().toISOString(),
+      };
+
+      const rawRules = raw.rules || prev.rules;
+      const rules = {
+        slaReminderHours: Math.round(clampNum(rawRules.slaReminderHours, prev.rules.slaReminderHours, 1, 168)),
+        staleClaimAlertHours: Math.round(clampNum(rawRules.staleClaimAlertHours, prev.rules.staleClaimAlertHours, 1, 168)),
+        dailyOrderLimitPerCrew: Math.round(clampNum(rawRules.dailyOrderLimitPerCrew, prev.rules.dailyOrderLimitPerCrew, 0, 50)),
+        requireRealMiles:
+          typeof rawRules.requireRealMiles === "boolean"
+            ? rawRules.requireRealMiles
+            : prev.rules.requireRealMiles,
+      };
+
+      return {
+        enabled: typeof raw.enabled === "boolean" ? raw.enabled : prev.enabled,
+        enabledGames: {
+          ets2:
+            typeof raw.enabledGames?.ets2 === "boolean"
+              ? raw.enabledGames.ets2
+              : prev.enabledGames.ets2,
+          ats:
+            typeof raw.enabledGames?.ats === "boolean"
+              ? raw.enabledGames.ats
+              : prev.enabledGames.ats,
+        },
+        billingMode,
+        driverSharePercent: Math.round(clampNum(raw.driverSharePercent, prev.driverSharePercent, 0, 100)),
+        pricing,
+        pricingBounds,
+        selfStoring,
+        rules,
+        hubs: finalHubs,
+        timedEvents: prev.timedEvents || DEFAULT_STORING_UNIT_CONFIG.timedEvents,
+        settingsAuditLog: prev.settingsAuditLog || DEFAULT_STORING_UNIT_CONFIG.settingsAuditLog,
+      };
     };
 
     const nextConfig: WebConfig = {
@@ -88,6 +232,8 @@ export async function PUT(request: Request) {
         ticketCategoryId: check(body?.discordChannels?.ticketCategoryId, "Ticket Category ID"),
         registrationCategoryId: check(body?.discordChannels?.registrationCategoryId, "Registration Category ID"),
         serviceFleetCategoryId: check(body?.discordChannels?.serviceFleetCategoryId, "Service Fleet Category ID"),
+        storingTicketCategoryId: check(body?.discordChannels?.storingTicketCategoryId, "Storing Ticket Category ID"),
+        storingOrderChannelId: check(body?.discordChannels?.storingOrderChannelId, "Storing Order / Log Channel ID"),
         fleetOrderCategoryId: check(body?.discordChannels?.fleetOrderCategoryId, "Fleet Order Category ID"),
         communityGoalsCategoryId: check(body?.discordChannels?.communityGoalsCategoryId, "Community Goals Category ID"),
         marketChannelId: check(body?.discordChannels?.marketChannelId, "Market Channel ID"),
@@ -104,6 +250,9 @@ export async function PUT(request: Request) {
         staffGeneralManagerRoleId: check(body?.discordRoles?.staffGeneralManagerRoleId, "Staff General Manager Role ID"),
         staffDeputyRoleId: check(body?.discordRoles?.staffDeputyRoleId, "Staff Deputy Role ID"),
         staffDirectorRoleId: check(body?.discordRoles?.staffDirectorRoleId, "Staff Director Role ID"),
+        storingHeadRoleId: check(body?.discordRoles?.storingHeadRoleId, "Head of Storing Role ID"),
+        storingStaffRoleId: check(body?.discordRoles?.storingStaffRoleId, "Staff of Storing Role ID"),
+        storingMemberRoleId: check(body?.discordRoles?.storingMemberRoleId, "Member Divisi Storing Role ID"),
       },
       features: (() => {
         const rawMode = body?.features?.seasonTheme;
@@ -148,6 +297,7 @@ export async function PUT(request: Request) {
           },
         };
       })(),
+      storingUnit: parseStoringUnit(),
     };
 
     if (errors.length > 0) {
@@ -179,6 +329,9 @@ export async function PUT(request: Request) {
     revalidatePath("/dashboard");
     revalidatePath("/rewind/2026");
     revalidatePath("/dashboard/manage/data/web-config");
+    revalidatePath("/dashboard/storing");
+    revalidatePath("/dashboard/manage/fleet/service");
+    revalidatePath("/dashboard/garage/fleet");
 
     return jsonNoCache({
       success: true,

@@ -365,3 +365,30 @@ export async function getTruckyFullJobData(jobId: string | number) {
 
   return { details, events };
 }
+
+/**
+ * Mengambil detail Job Trucky secara LIVE tanpa cache (khusus verifikasi dispatch Storing Unit).
+ */
+export async function getLiveTruckyJob(jobId: string | number): Promise<any | null> {
+  const cleanId = String(jobId ?? "").trim().replace(/^#/, "");
+  if (!/^\d+$/.test(cleanId)) return null;
+  try {
+    const res = await fetch(`${TRUCKY_BASE_URL}/api/v1/job/${cleanId}`, {
+      method: "GET",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        "x-access-token": process.env.TRUCKY_API_KEY as string,
+        "User-Agent": TRUCKY_USER_AGENT,
+        Referer: "https://nismara.web.id",
+        Origin: "https://nismara.web.id",
+      },
+      cache: "no-store",
+    });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch (error) {
+    console.error("[getLiveTruckyJob] Error:", error);
+    return null;
+  }
+}
