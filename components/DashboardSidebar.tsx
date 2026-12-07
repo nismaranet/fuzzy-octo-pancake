@@ -93,11 +93,15 @@ export default function DashboardSidebar({
   isOwner = false,
   isSeasonPassEnabled = true,
   isTrackerEnabled = false,
+  showStoringMenu = false,
+  storingRole = "none",
 }: {
   userRole?: string;
   isOwner?: boolean;
   isSeasonPassEnabled?: boolean;
   isTrackerEnabled?: boolean;
+  showStoringMenu?: boolean;
+  storingRole?: string;
 }) {
   const pathname = usePathname() || "/dashboard";
   const isManager = userRole === "manager" || userRole === "admin";
@@ -182,6 +186,28 @@ export default function DashboardSidebar({
         ],
       },
     ];
+
+    if (showStoringMenu) {
+      const roleSuffix =
+        storingRole === "head"
+          ? " (Head)"
+          : storingRole === "staff"
+            ? " (Staff)"
+            : "";
+      result.push({
+        id: "storing-division",
+        label: "Divisi Storing Unit",
+        accent: "amber",
+        nodes: [
+          {
+            kind: "link",
+            name: `Portal Storing${roleSuffix}`,
+            href: "/dashboard/storing",
+            icon: Wrench,
+          },
+        ],
+      });
+    }
 
     if (isManager) {
       result.push({

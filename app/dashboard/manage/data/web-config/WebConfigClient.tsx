@@ -22,8 +22,15 @@ import {
   Upload,
   ExternalLink,
   Trash2,
+  Plus,
+  Wrench,
 } from "lucide-react";
-import type { SeasonThemeMode, WebConfig } from "@/lib/webConfig";
+import type {
+  SeasonThemeMode,
+  StoringBillingMode,
+  StoringHubConfig,
+  WebConfig,
+} from "@/lib/webConfig";
 import type { DiscordGuildMeta } from "@/lib/discordGuildMeta";
 import { NO_CACHE_FETCH_OPTIONS } from "@/lib/antiCache";
 import { showAlert, showConfirm } from "@/lib/dialog";
@@ -999,7 +1006,9 @@ export default function WebConfigClient({
                 ["plusCategoryId", "Nismara+ & Season Pass", "DISCORD_PLUS_CATEGORY_ID", "category"],
                 ["ticketCategoryId", "Tiket Bantuan", "DISCORD_TICKET_CATEGORY_ID", "category"],
                 ["registrationCategoryId", "Registrasi Driver", "DISCORD_REGISTRATION_CATEGORY_ID", "category"],
-                ["serviceFleetCategoryId", "Servis Armada", "DISCORD_SERVICE_FLEET_CATEGORY_ID", "category"],
+                ["serviceFleetCategoryId", "Servis Armada (Klasik)", "DISCORD_SERVICE_FLEET_CATEGORY_ID", "category"],
+                ["storingTicketCategoryId", "Kategori Tiket Storing Unit", "DISCORD_STORING_TICKET_CATEGORY_ID", "category"],
+                ["storingOrderChannelId", "Channel Log & Order Storing", "DISCORD_STORING_ORDER_CHANNEL_ID", "channel"],
                 ["fleetOrderCategoryId", "Pemesanan Armada", "DISCORD_FLEET_ORDER_CATEGORY_ID", "category"],
                 ["communityGoalsCategoryId", "Community Goals", "DISCORD_COMMUNITY_GOALS_CATEGORY_ID", "category"],
               ] as const
@@ -1044,6 +1053,9 @@ export default function WebConfigClient({
                 ["staffGeneralManagerRoleId", "General Manager", "DISCORD_STAFF_GENERAL_MANAGER_ROLE_ID"],
                 ["staffDeputyRoleId", "Deputy", "DISCORD_STAFF_DEPUTY_ROLE_ID"],
                 ["staffDirectorRoleId", "Director", "DISCORD_STAFF_DIRECTOR_ROLE_ID"],
+                ["storingHeadRoleId", "Head of Storing", "DISCORD_STORING_HEAD_ROLE_ID"],
+                ["storingStaffRoleId", "Staff of Storing", "DISCORD_STORING_STAFF_ROLE_ID"],
+                ["storingMemberRoleId", "Member Divisi Storing", "DISCORD_STORING_MEMBER_ROLE_ID"],
               ] as const
             ).map(([field, label, envName]) => (
               <DiscordEntityPicker
@@ -1058,6 +1070,509 @@ export default function WebConfigClient({
                 discordReady={discordMeta.ok}
               />
             ))}
+          </div>
+        </section>
+
+        {/* 5. Divisi Storing Unit (Dual-Mode, Multi-Hub, Pembiayaan, & Plafon Tarif) */}
+        <section className="relative z-10 py-8 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8">
+          <div className="lg:col-span-4 space-y-2">
+            <h2 className="text-base font-semibold tracking-tight text-foreground flex items-center gap-2">
+              <Wrench className="w-4 h-4 text-primary" aria-hidden="true" />
+              Divisi Storing Unit
+            </h2>
+            <p className="text-sm text-muted-foreground leading-relaxed">
+              Aktifkan atau nonaktifkan mode servis Storing Unit per game. Jika dinonaktifkan, servis otomatis kembali memakai sistem garasi klasik.
+            </p>
+            <Link
+              href="/dashboard/storing"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline pt-1"
+            >
+              <span>Buka Portal Divisi Storing</span>
+              <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+            </Link>
+          </div>
+
+          <div className="lg:col-span-8 space-y-6">
+            {/* Master & Per-Game Switches */}
+            <div className="rounded-xl border border-border bg-muted/20 p-4 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <p className="text-sm font-semibold text-foreground">
+                    Aktifkan Divisi Storing Unit (Sakelar Utama)
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    Jika nonaktif, seluruh servis ETS2 &amp; ATS memakai sistem garasi klasik.
+                  </p>
+                </div>
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={config.storingUnit.enabled}
+                    onChange={(e) =>
+                      setConfig((prev) => ({
+                        ...prev,
+                        storingUnit: { ...prev.storingUnit, enabled: e.target.checked },
+                      }))
+                    }
+                    className="w-5 h-5 accent-primary rounded cursor-pointer"
+                  />
+                  <span className="text-xs font-semibold">
+                    {config.storingUnit.enabled ? "Aktif" : "Nonaktif (Klasik)"}
+                  </span>
+                </label>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t border-border/60">
+                <label className="flex items-center justify-between gap-2 rounded-lg border border-border bg-background px-3.5 py-2.5 cursor-pointer">
+                  <span className="text-xs font-medium text-foreground">
+                    Storing Unit untuk ETS2
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={config.storingUnit.enabledGames.ets2}
+                    onChange={(e) =>
+                      setConfig((prev) => ({
+                        ...prev,
+                        storingUnit: {
+                          ...prev.storingUnit,
+                          enabledGames: {
+                            ...prev.storingUnit.enabledGames,
+                            ets2: e.target.checked,
+                          },
+                        },
+                      }))
+                    }
+                    className="w-4 h-4 accent-primary rounded cursor-pointer"
+                  />
+                </label>
+                <label className="flex items-center justify-between gap-2 rounded-lg border border-border bg-background px-3.5 py-2.5 cursor-pointer">
+                  <span className="text-xs font-medium text-foreground">
+                    Storing Unit untuk ATS
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={config.storingUnit.enabledGames.ats}
+                    onChange={(e) =>
+                      setConfig((prev) => ({
+                        ...prev,
+                        storingUnit: {
+                          ...prev.storingUnit,
+                          enabledGames: {
+                            ...prev.storingUnit.enabledGames,
+                            ats: e.target.checked,
+                          },
+                        },
+                      }))
+                    }
+                    className="w-4 h-4 accent-primary rounded cursor-pointer"
+                  />
+                </label>
+              </div>
+            </div>
+
+            {/* Mode Pembiayaan & Aturan Umum */}
+            <div className="rounded-xl border border-border bg-muted/20 p-4 space-y-4">
+              <p className="text-sm font-semibold text-foreground">
+                Mode Pembiayaan &amp; Tarif Storing
+              </p>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                {(
+                  [
+                    ["driver_pays", "Ditanggung Driver", "Driver bayar penuh"],
+                    ["company_subsidized", "Subsidi Perusahaan", "Ongkir 0 NC bagi driver"],
+                    ["split", "Bagi Biaya (Split)", "Driver + Perusahaan"],
+                  ] as [StoringBillingMode, string, string][]
+                ).map(([mode, title, desc]) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    onClick={() =>
+                      setConfig((prev) => ({
+                        ...prev,
+                        storingUnit: { ...prev.storingUnit, billingMode: mode },
+                      }))
+                    }
+                    className={`rounded-lg border p-3 text-left transition-colors cursor-pointer ${
+                      config.storingUnit.billingMode === mode
+                        ? "border-primary bg-primary/10 text-foreground"
+                        : "border-border bg-background text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    <p className="text-xs font-semibold text-foreground">{title}</p>
+                    <p className="text-[11px] text-muted-foreground mt-0.5">{desc}</p>
+                  </button>
+                ))}
+              </div>
+
+              {config.storingUnit.billingMode === "split" && (
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-foreground block">
+                    Porsi Dibayar Driver (%)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={config.storingUnit.driverSharePercent}
+                    onChange={(e) =>
+                      setConfig((prev) => ({
+                        ...prev,
+                        storingUnit: {
+                          ...prev.storingUnit,
+                          driverSharePercent: Math.max(0, Math.min(100, Number(e.target.value || 0))),
+                        },
+                      }))
+                    }
+                    className={inputClass}
+                  />
+                </div>
+              )}
+
+              {/* Active Tariffs */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
+                <div className="space-y-1">
+                  <label className="text-xs text-muted-foreground">Base Servis (NC)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={config.storingUnit.pricing.maintenanceBaseFee}
+                    onChange={(e) =>
+                      setConfig((prev) => ({
+                        ...prev,
+                        storingUnit: {
+                          ...prev.storingUnit,
+                          pricing: {
+                            ...prev.storingUnit.pricing,
+                            maintenanceBaseFee: Number(e.target.value || 0),
+                          },
+                        },
+                      }))
+                    }
+                    className={inputClass}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs text-muted-foreground">Tarif Servis (NC/km)</label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    min={0}
+                    value={config.storingUnit.pricing.maintenanceRatePerKm}
+                    onChange={(e) =>
+                      setConfig((prev) => ({
+                        ...prev,
+                        storingUnit: {
+                          ...prev.storingUnit,
+                          pricing: {
+                            ...prev.storingUnit.pricing,
+                            maintenanceRatePerKm: Number(e.target.value || 0),
+                          },
+                        },
+                      }))
+                    }
+                    className={inputClass}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs text-muted-foreground">Maks Servis (0 = bebas)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={config.storingUnit.pricing.maintenanceMaxFee}
+                    onChange={(e) =>
+                      setConfig((prev) => ({
+                        ...prev,
+                        storingUnit: {
+                          ...prev.storingUnit,
+                          pricing: {
+                            ...prev.storingUnit.pricing,
+                            maintenanceMaxFee: Number(e.target.value || 0),
+                          },
+                        },
+                      }))
+                    }
+                    className={inputClass}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs text-muted-foreground">Base Towing (NC)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={config.storingUnit.pricing.towingBaseFee}
+                    onChange={(e) =>
+                      setConfig((prev) => ({
+                        ...prev,
+                        storingUnit: {
+                          ...prev.storingUnit,
+                          pricing: {
+                            ...prev.storingUnit.pricing,
+                            towingBaseFee: Number(e.target.value || 0),
+                          },
+                        },
+                      }))
+                    }
+                    className={inputClass}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs text-muted-foreground">Tarif Towing (NC/km)</label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    min={0}
+                    value={config.storingUnit.pricing.towingRatePerKm}
+                    onChange={(e) =>
+                      setConfig((prev) => ({
+                        ...prev,
+                        storingUnit: {
+                          ...prev.storingUnit,
+                          pricing: {
+                            ...prev.storingUnit.pricing,
+                            towingRatePerKm: Number(e.target.value || 0),
+                          },
+                        },
+                      }))
+                    }
+                    className={inputClass}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs text-muted-foreground">Maks Towing (0 = bebas)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={config.storingUnit.pricing.towingMaxFee}
+                    onChange={(e) =>
+                      setConfig((prev) => ({
+                        ...prev,
+                        storingUnit: {
+                          ...prev.storingUnit,
+                          pricing: {
+                            ...prev.storingUnit.pricing,
+                            towingMaxFee: Number(e.target.value || 0),
+                          },
+                        },
+                      }))
+                    }
+                    className={inputClass}
+                  />
+                </div>
+              </div>
+
+              {/* Plafon Min-Max Guardrails for Head of Storing */}
+              <div className="pt-3 border-t border-border/60 space-y-2.5">
+                <p className="text-xs font-semibold text-foreground">
+                  Plafon Min–Max Tarif untuk Head of Storing
+                </p>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  {(
+                    [
+                      ["maintenanceBaseMin", "Base Servis Min"],
+                      ["maintenanceBaseMax", "Base Servis Max"],
+                      ["maintenanceRateMin", "Rate Servis Min"],
+                      ["maintenanceRateMax", "Rate Servis Max"],
+                      ["towingBaseMin", "Base Towing Min"],
+                      ["towingBaseMax", "Base Towing Max"],
+                      ["towingRateMin", "Rate Towing Min"],
+                      ["towingRateMax", "Rate Towing Max"],
+                    ] as const
+                  ).map(([field, lbl]) => (
+                    <div key={field} className="space-y-1">
+                      <label className="text-[11px] text-muted-foreground">{lbl}</label>
+                      <input
+                        type="number"
+                        step={field.includes("Rate") ? "0.5" : "50"}
+                        min={0}
+                        value={config.storingUnit.pricingBounds[field]}
+                        onChange={(e) =>
+                          setConfig((prev) => ({
+                            ...prev,
+                            storingUnit: {
+                              ...prev.storingUnit,
+                              pricingBounds: {
+                                ...prev.storingUnit.pricingBounds,
+                                [field]: Number(e.target.value || 0),
+                              },
+                            },
+                          }))
+                        }
+                        className="w-full min-h-[38px] rounded-lg border border-input bg-background px-2.5 py-1.5 text-xs font-mono text-foreground"
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <label className="flex items-center gap-2.5 pt-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={config.storingUnit.rules.requireRealMiles}
+                  onChange={(e) =>
+                    setConfig((prev) => ({
+                      ...prev,
+                      storingUnit: {
+                        ...prev.storingUnit,
+                        rules: {
+                          ...prev.storingUnit.rules,
+                          requireRealMiles: e.target.checked,
+                        },
+                      },
+                    }))
+                  }
+                  className="w-4 h-4 accent-primary rounded cursor-pointer"
+                />
+                <span className="text-xs text-muted-foreground">
+                  Wajib Real Miles saat kru Storing mengonfirmasi kedatangan
+                </span>
+              </label>
+            </div>
+
+            {/* Multi-Hub Registry */}
+            <div className="rounded-xl border border-border bg-muted/20 p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <p className="text-sm font-semibold text-foreground">
+                    Kantor Pusat &amp; Hub Nismara (ETS2 &amp; ATS)
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    Sistem otomatis memilih Hub terdekat dari lokasi armada. Armada di kota Hub masuk Drop-in bengkel kantor (0 km).
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nextHub: StoringHubConfig = {
+                      id: `hub-${Date.now()}`,
+                      gameId: "1",
+                      cityName: "",
+                      cityInGameId: "",
+                      label: "Hub Baru",
+                      isMainHq: false,
+                      supportsMaintenance: true,
+                      supportsReplace: true,
+                      enabled: true,
+                    };
+                    setConfig((prev) => ({
+                      ...prev,
+                      storingUnit: {
+                        ...prev.storingUnit,
+                        hubs: [...prev.storingUnit.hubs, nextHub],
+                      },
+                    }));
+                  }}
+                  className="shrink-0 inline-flex items-center gap-1.5 rounded-lg border border-border bg-background hover:bg-accent px-3 py-2 text-xs font-medium text-foreground cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Tambah Hub</span>
+                </button>
+              </div>
+
+              <div className="space-y-3">
+                {config.storingUnit.hubs.map((hub, idx) => (
+                  <div
+                    key={hub.id}
+                    className="rounded-lg border border-border bg-background p-3 space-y-2.5"
+                  >
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                      <select
+                        value={hub.gameId}
+                        onChange={(e) => {
+                          const val = e.target.value === "2" ? "2" : "1";
+                          setConfig((prev) => {
+                            const hubs = [...prev.storingUnit.hubs];
+                            hubs[idx] = { ...hubs[idx], gameId: val };
+                            return { ...prev, storingUnit: { ...prev.storingUnit, hubs } };
+                          });
+                        }}
+                        className="sm:col-span-2 min-h-[38px] rounded-lg border border-input bg-background px-2.5 text-xs text-foreground"
+                      >
+                        <option value="1">ETS2</option>
+                        <option value="2">ATS</option>
+                      </select>
+                      <input
+                        type="text"
+                        placeholder="Nama Kota (mis. Hannover / Alta / Los Angeles)"
+                        value={hub.cityName}
+                        onChange={(e) => {
+                          const cityName = e.target.value;
+                          setConfig((prev) => {
+                            const hubs = [...prev.storingUnit.hubs];
+                            hubs[idx] = {
+                              ...hubs[idx],
+                              cityName,
+                              cityInGameId: cityName
+                                .trim()
+                                .toLowerCase()
+                                .replace(/[^a-z0-9]+/g, "_"),
+                            };
+                            return { ...prev, storingUnit: { ...prev.storingUnit, hubs } };
+                          });
+                        }}
+                        className="sm:col-span-4 min-h-[38px] rounded-lg border border-input bg-background px-3 text-xs text-foreground"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Label Hub (mis. Kantor Pusat Hannover)"
+                        value={hub.label}
+                        onChange={(e) => {
+                          setConfig((prev) => {
+                            const hubs = [...prev.storingUnit.hubs];
+                            hubs[idx] = { ...hubs[idx], label: e.target.value };
+                            return { ...prev, storingUnit: { ...prev.storingUnit, hubs } };
+                          });
+                        }}
+                        className="sm:col-span-5 min-h-[38px] rounded-lg border border-input bg-background px-3 text-xs text-foreground"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setConfig((prev) => ({
+                            ...prev,
+                            storingUnit: {
+                              ...prev.storingUnit,
+                              hubs: prev.storingUnit.hubs.filter((_, i) => i !== idx),
+                            },
+                          }));
+                        }}
+                        title="Hapus Hub"
+                        className="sm:col-span-1 min-h-[38px] inline-flex items-center justify-center rounded-lg border border-border hover:bg-destructive/10 hover:text-destructive cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
+                      {(
+                        [
+                          ["isMainHq", "Kantor Pusat"],
+                          ["supportsMaintenance", "Servis Rutin"],
+                          ["supportsReplace", "Towing Ganti Part"],
+                          ["enabled", "Aktif"],
+                        ] as const
+                      ).map(([flag, lbl]) => (
+                        <label key={flag} className="inline-flex items-center gap-1.5 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(hub[flag])}
+                            onChange={(e) => {
+                              setConfig((prev) => {
+                                const hubs = [...prev.storingUnit.hubs];
+                                hubs[idx] = { ...hubs[idx], [flag]: e.target.checked };
+                                return { ...prev, storingUnit: { ...prev.storingUnit, hubs } };
+                              });
+                            }}
+                            className="w-3.5 h-3.5 accent-primary rounded cursor-pointer"
+                          />
+                          <span>{lbl}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
           </div>
         </section>
 

@@ -11,7 +11,10 @@ import {
   Sparkles,
   Lock,
   RefreshCw,
+  MapPin,
+  Truck,
 } from "lucide-react";
+import { NO_CACHE_FETCH_OPTIONS } from "@/lib/antiCache";
 import { useRouter } from "next/navigation";
 import VoucherPickerModal, {
   VoucherTriggerBar,
@@ -35,13 +38,20 @@ export default function FleetMaintenanceClient({
 }: FleetMaintenanceClientProps) {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isVoucherModalOpen, setIsVoucherModalOpen] = useState(false);
+  const [isStoringVoucherModalOpen, setIsStoringVoucherModalOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [vouchers, setVouchers] = useState<any[]>([]);
+  const [storingVouchers, setStoringVouchers] = useState<any[]>([]);
   const [selectedVoucherId, setSelectedVoucherId] = useState<string | null>(
     null,
   );
+  const [selectedStoringVoucherId, setSelectedStoringVoucherId] = useState<string | null>(
+    null,
+  );
   const [isLoadingVouchers, setIsLoadingVouchers] = useState(false);
+  const [quote, setQuote] = useState<any | null>(null);
+  const [isLoadingQuote, setIsLoadingQuote] = useState(false);
   const [selections, setSelections] = useState<
     Record<FleetPartKey, ComponentAction>
   >(() => ({ ...evaluation.defaultSelections }));
@@ -67,20 +77,27 @@ export default function FleetMaintenanceClient({
       }
       setSelections(nextSelections);
       setIsLoadingVouchers(true);
-      fetch("/api/vouchers/my?category=FLEET_MAINTENANCE&status=ACTIVE", {
-        cache: "no-store",
-        headers: { Pragma: "no-cache", "Cache-Control": "no-cache" },
-      })
-        .then((res) => res.json())
-        .then((data) => {
-          if (data.success && Array.isArray(data.vouchers)) {
-            setVouchers(data.vouchers);
+      Promise.all([
+        fetch("/api/vouchers/my?category=FLEET_MAINTENANCE&status=ACTIVE", {
+          ...NO_CACHE_FETCH_OPTIONS,
+        }).then((r) => r.json()),
+        fetch("/api/vouchers/my?category=STORING_DELIVERY&status=ACTIVE", {
+          ...NO_CACHE_FETCH_OPTIONS,
+        }).then((r) => r.json()),
+      ])
+        .then(([maintData, storingData]) => {
+          if (maintData?.success && Array.isArray(maintData.vouchers)) {
+            setVouchers(maintData.vouchers);
+          }
+          if (storingData?.success && Array.isArray(storingData.vouchers)) {
+            setStoringVouchers(storingData.vouchers);
           }
         })
         .catch(console.error)
         .finally(() => setIsLoadingVouchers(false));
     } else {
       setSelectedVoucherId(null);
+      setSelectedStoringVoucherId(null);
       setError(null);
     }
   }, [isModalOpen, evaluation]);
@@ -90,9 +107,71 @@ export default function FleetMaintenanceClient({
     [evaluation, selections],
   );
 
+  // Fetch live Storing Unit / Dual-Mode quote whenever modal opens or orderType changes
+  useEffect(() => {
+    if (!isModalOpen) {
+      setQuote(null);
+      return;
+    }
+    let cancelled = false;
+    setIsLoadingQuote(true);
+    fetch(
+      `/api/fleet/maintenance/quote?fleetId=${encodeURIComponent(fleetId)}&type=${priced.orderType}`,
+      { ...NO_CACHE_FETCH_OPTIONS },
+    )
+      .then((res) => res.json())
+      .then((data) => {
+        if (!cancelled && data?.success) {
+          setQuote(data.quote);
+        }
+      })
+      .catch(console.error)
+      .finally(() => {
+        if (!cancelled) setIsLoadingQuote(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isModalOpen, fleetId, priced.orderType]);
+
   const selectedVoucher = vouchers.find((v) => v._id === selectedVoucherId);
+  const selectedStoringVoucher = storingVouchers.find(
+    (v) => v._id === selectedStoringVoucherId,
+  );
   const totalComponentCost = priced.valid ? priced.totalComponentCost : 0;
-  const adminFee = evaluation.adminFee;
+  const isStoringDispatch =
+    Boolean(quote?.storingEnabled) &&
+    (quote?.serviceMode === "storing_parts" || quote?.serviceMode === "storing_towing");
+  const isDropIn = Boolean(quote?.storingEnabled) && quote?.serviceMode === "drop_in";
+  const baseDriverStoringFee = isStoringDispatch
+    ? Number(quote?.driverStoringFee ?? 0)
+    : evaluation.adminFee;
+
+  let storingVoucherDiscount = 0;
+  if (isStoringDispatch && selectedStoringVoucher && baseDriverStoringFee > 0) {
+    if (selectedStoringVoucher.discountType === "percentage") {
+      storingVoucherDiscount = Math.round(
+        baseDriverStoringFee * (selectedStoringVoucher.discountValue / 100),
+      );
+      if (selectedStoringVoucher.maxDiscount > 0) {
+        storingVoucherDiscount = Math.min(
+          storingVoucherDiscount,
+          selectedStoringVoucher.maxDiscount,
+        );
+      }
+    } else if (selectedStoringVoucher.discountType === "fixed") {
+      storingVoucherDiscount = Math.min(
+        baseDriverStoringFee,
+        selectedStoringVoucher.discountValue,
+      );
+    }
+    storingVoucherDiscount = Math.max(
+      0,
+      Math.min(baseDriverStoringFee, storingVoucherDiscount),
+    );
+  }
+
+  const adminFee = Math.max(0, baseDriverStoringFee - storingVoucherDiscount);
 
   let voucherDiscount = 0;
   if (selectedVoucher && totalComponentCost > 0) {
@@ -142,6 +221,10 @@ export default function FleetMaintenanceClient({
           fleetId,
           selections,
           voucherId: selectedVoucherId || undefined,
+          storingVoucherId:
+            isStoringDispatch && baseDriverStoringFee > 0
+              ? selectedStoringVoucherId || undefined
+              : undefined,
         }),
       });
 
@@ -368,6 +451,93 @@ export default function FleetMaintenanceClient({
                 />
               </div>
 
+              {/* Slot 2: Voucher Ongkir Storing (hanya muncul saat mode Storing & ongkir driver > 0) */}
+              {isStoringDispatch && baseDriverStoringFee > 0 && (
+                <div className="space-y-2.5">
+                  <h3 className="text-xs font-bold uppercase tracking-widest text-muted-foreground flex items-center justify-between">
+                    <span className="flex items-center gap-2">
+                      <Ticket size={14} className="text-primary" /> Kupon /
+                      Voucher Ongkir Storing
+                    </span>
+                    {storingVouchers.length > 0 && (
+                      <span className="text-[10px] bg-primary/20 text-primary font-bold px-2 py-0.5 rounded-full border border-primary/30">
+                        {storingVouchers.length} Tersedia
+                      </span>
+                    )}
+                  </h3>
+
+                  <VoucherTriggerBar
+                    vouchers={storingVouchers}
+                    selectedVoucher={selectedStoringVoucher}
+                    isLoading={isLoadingVouchers}
+                    onOpenModal={() => setIsStoringVoucherModalOpen(true)}
+                    onRemoveVoucher={() => setSelectedStoringVoucherId(null)}
+                    accentColor="teal"
+                  />
+                </div>
+              )}
+
+              {/* Storing Unit Route & Mode Preview */}
+              {quote?.storingEnabled && (
+                <div className="rounded-xl border border-primary/30 bg-primary/5 p-3.5 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-primary flex items-center gap-1.5">
+                      <Truck size={14} />
+                      {isDropIn
+                        ? "Drop-in Bengkel Kantor (0 km)"
+                        : quote.serviceMode === "storing_towing"
+                          ? "Towing Ganti Part ke Hub via Storing Unit"
+                          : "Antar Sparepart via Divisi Storing Unit"}
+                    </span>
+                    {isLoadingQuote && (
+                      <span className="text-[11px] text-muted-foreground">Menghitung...</span>
+                    )}
+                  </div>
+                  <div className="text-xs text-muted-foreground space-y-1">
+                    <p className="flex items-center gap-1.5 text-foreground">
+                      <MapPin size={13} className="text-primary shrink-0" />
+                      {isDropIn ? (
+                        <span>
+                          Armada berada di <strong>{quote.selectedHub?.label || quote.fleetLocation?.cityName}</strong> — langsung diproses Staff Kantor tanpa ongkir Storing.
+                        </span>
+                      ) : (
+                        <span>
+                          Rute Storing: <strong>{quote.dispatchFromCity}</strong> &rarr;{" "}
+                          <strong>{quote.dispatchToCity}</strong> (Est.{" "}
+                          <strong>{Number(quote.estimatedDistanceKm || 0).toLocaleString("id-ID")} km</strong>)
+                        </span>
+                      )}
+                    </p>
+                    {!isDropIn && quote.billingMode === "company_subsidized" && (
+                      <p className="text-emerald-400 font-medium">
+                        Ongkir Storing ({Number(quote.storingTotalFee || 0).toLocaleString("id-ID")} NC) ditanggung penuh oleh subsidi perusahaan.
+                      </p>
+                    )}
+                    {!isDropIn && quote.billingMode === "split" && (
+                      <p className="text-sky-400 font-medium">
+                        Bagi biaya: Anda membayar {quote.driverSharePercent}% ({Number(quote.driverStoringFee || 0).toLocaleString("id-ID")} NC), perusahaan mensubsidi {Number(quote.companySubsidyFee || 0).toLocaleString("id-ID")} NC.
+                      </p>
+                    )}
+                    {!isDropIn && Array.isArray(quote.activeEvents) && quote.activeEvents.length > 0 && (
+                      <div className="pt-1.5 mt-1 border-t border-primary/20 space-y-1">
+                        {quote.activeEvents.map((ev: any) => (
+                          <p key={ev.id} className="text-[11px] text-amber-300 flex items-start gap-1.5">
+                            <Sparkles size={12} className="shrink-0 mt-0.5 text-amber-400" />
+                            <span>
+                              <strong>Promo / Event Aktif: {ev.title}</strong>
+                              {ev.description ? `: ${ev.description}` : ""}
+                              {ev.endsAt
+                                ? ` (s/d ${new Date(ev.endsAt).toLocaleString("id-ID", { timeZone: "Asia/Jakarta", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })} WIB)`
+                                : ""}
+                            </span>
+                          </p>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
               {/* Cost Breakdown */}
               <div className="space-y-2">
                 <h3 className="text-xs font-bold uppercase tracking-widest text-muted-foreground flex items-center gap-2">
@@ -400,12 +570,31 @@ export default function FleetMaintenanceClient({
 
                   <div className="flex justify-between text-sm">
                     <span className="text-muted-foreground">
-                      Biaya Admin (Manager)
+                      {isStoringDispatch
+                        ? quote.billingMode === "company_subsidized"
+                          ? "Ongkir Storing Unit (Disubsidi)"
+                          : "Ongkir Storing Unit"
+                        : "Biaya Admin (Bengkel Kantor)"}
                     </span>
                     <span className="font-medium">
-                      {adminFee.toLocaleString("id-ID")} NC
+                      {baseDriverStoringFee.toLocaleString("id-ID")} NC
                     </span>
                   </div>
+
+                  {isStoringDispatch && storingVoucherDiscount > 0 && selectedStoringVoucher && (
+                    <div className="flex justify-between text-sm text-primary font-medium">
+                      <span className="flex items-center gap-1">
+                        <Ticket size={13} /> Diskon Voucher Ongkir (
+                        {selectedStoringVoucher.discountType === "percentage"
+                          ? `${selectedStoringVoucher.discountValue}%`
+                          : "Fixed"}
+                        )
+                      </span>
+                      <span>
+                        -{storingVoucherDiscount.toLocaleString("id-ID")} NC
+                      </span>
+                    </div>
+                  )}
                   <div className="pt-2 border-t border-border/50 flex justify-between">
                     <span className="font-bold uppercase">
                       Total Pembayaran
@@ -420,9 +609,9 @@ export default function FleetMaintenanceClient({
               <div className="bg-accent-sky/10 border border-accent-sky/20 p-3 rounded-xl flex gap-3 text-accent-sky items-start">
                 <Info size={16} className="shrink-0 mt-0.5" />
                 <p className="text-xs font-medium leading-relaxed">
-                  Permintaan dikirim ke Manajer Logistik untuk dikonfirmasi.
-                  Saldo NC dipotong saat disetujui. Jadwal servis komponen yang
-                  dipilih akan di-reset mulai dari odometer saat servis selesai.
+                  {isStoringDispatch
+                    ? "Saldo NC langsung dipotong saat pesanan dibuat (otomatis kembali jika dibatalkan sebelum diambil kru). Armada dikunci sementara menunggu kru Storing tiba dan memulai pengerjaan servis."
+                    : "Permintaan dikirim ke Staff Bengkel Kantor untuk dikonfirmasi. Saldo NC dipotong saat disetujui dan kendaraan masuk slot garasi yang tersedia."}
                 </p>
               </div>
             </div>
@@ -454,7 +643,7 @@ export default function FleetMaintenanceClient({
         </div>
       )}
 
-      {/* Dedicated Voucher Picker Modal */}
+      {/* Dedicated Voucher Picker Modal (Komponen Servis) */}
       <VoucherPickerModal
         isOpen={isVoucherModalOpen}
         onClose={() => setIsVoucherModalOpen(false)}
@@ -463,6 +652,17 @@ export default function FleetMaintenanceClient({
         onSelectVoucher={(id) => setSelectedVoucherId(id)}
         title="Pilih Kupon Servis"
         categoryLabel="Servis & Perawatan"
+      />
+
+      {/* Dedicated Voucher Picker Modal (Ongkir Storing Unit) */}
+      <VoucherPickerModal
+        isOpen={isStoringVoucherModalOpen}
+        onClose={() => setIsStoringVoucherModalOpen(false)}
+        vouchers={storingVouchers}
+        selectedVoucherId={selectedStoringVoucherId}
+        onSelectVoucher={(id) => setSelectedStoringVoucherId(id)}
+        title="Pilih Kupon Ongkir Storing"
+        categoryLabel="Ongkir Storing Unit"
       />
     </>
   );

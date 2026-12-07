@@ -19,6 +19,7 @@ import {
   ShieldAlert,
   CircleDot,
   ParkingSquare,
+  MapPin,
 } from "lucide-react";
 
 const ETS2_LOGO = "https://images.nismara.my.id/img/euro-truck-simulator-2.png";
@@ -52,7 +53,8 @@ export interface SerializedFleetItem {
   isCurrentlyDriven: boolean;
   rawStatus: string;
   serviceState: "in_service" | "needs_replace" | "needs_maintenance" | "healthy";
-  activeOrderStatus: "pending" | "waiting" | "in_service" | null;
+  activeOrderStatus: string | null;
+  lastLocationCity?: string | null;
   maintenanceEndAt: string | null;
   estimatedServiceCost: number;
   issuesList: string[];
@@ -740,7 +742,15 @@ export default function FleetListClient({ fleets }: FleetListClientProps) {
                           ? "Menunggu Konfirmasi Servis"
                           : fleet.activeOrderStatus === "waiting"
                             ? "Antrean Bengkel"
-                            : "Sedang Diservis"}
+                            : fleet.activeOrderStatus === "open_for_storing"
+                              ? "Menunggu Kru Storing"
+                              : fleet.activeOrderStatus === "storing_claimed"
+                                ? "Kru Storing Bersiap"
+                                : fleet.activeOrderStatus === "storing_in_transit"
+                                  ? "Storing Dalam Perjalanan"
+                                  : fleet.activeOrderStatus === "ready_to_service"
+                                    ? "Kru Tiba • Siap Servis"
+                                    : "Sedang Diservis"}
                       </span>
                     ) : isCritical ? (
                       <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest bg-red-500/20 text-red-400 border border-red-500/40 backdrop-blur-md animate-pulse">
@@ -830,6 +840,17 @@ export default function FleetListClient({ fleets }: FleetListClientProps) {
                           {fleet.odometer.toLocaleString("id-ID")} km
                         </strong>
                       </span>
+                      {fleet.lastLocationCity && (
+                        <>
+                          <span>•</span>
+                          <span className="inline-flex items-center gap-1">
+                            <MapPin size={12} className="text-primary" />
+                            <strong className="text-foreground">
+                              {fleet.lastLocationCity}
+                            </strong>
+                          </span>
+                        </>
+                      )}
                     </div>
                   </div>
 

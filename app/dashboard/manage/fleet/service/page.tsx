@@ -14,6 +14,7 @@ import {
 import Link from "next/link";
 import ServiceActionClient from "./ServiceActionClient";
 import RepairSlotClient from "./RepairSlotClient";
+import { getWebConfig, isStoringEnabledForGame } from "@/lib/webConfig";
 
 export const metadata = {
   title: "Manage Service",
@@ -84,6 +85,10 @@ export default async function ManagerServicePage() {
     .toArray();
   const slots = JSON.parse(JSON.stringify(rawSlots));
 
+  const webConfig = await getWebConfig();
+  const storingEts2 = isStoringEnabledForGame(webConfig.storingUnit, "1");
+  const storingAts = isStoringEnabledForGame(webConfig.storingUnit, "2");
+
   return (
     <div className="max-w-7xl mx-auto p-6 space-y-10 pb-10 animate-in fade-in duration-700">
       <div className="flex flex-col md:flex-row justify-between items-start md:items-end gap-4">
@@ -97,8 +102,35 @@ export default async function ManagerServicePage() {
             </h1>
           </div>
           <p className="text-foreground/40 font-bold uppercase text-[10px] tracking-[0.2em] ml-11">
-            Manajemen Servis Armada • Slot Terbatas
+            Manajemen Servis Armada &amp; Drop-in Kantor Pusat
           </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <span
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold border ${
+              storingEts2
+                ? "bg-primary/15 text-primary border-primary/30"
+                : "bg-muted text-muted-foreground border-border"
+            }`}
+          >
+            ETS2: {storingEts2 ? "Mode Storing Unit" : "Mode Garasi Klasik"}
+          </span>
+          <span
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold border ${
+              storingAts
+                ? "bg-primary/15 text-primary border-primary/30"
+                : "bg-muted text-muted-foreground border-border"
+            }`}
+          >
+            ATS: {storingAts ? "Mode Storing Unit" : "Mode Garasi Klasik"}
+          </span>
+          <Link
+            href="/dashboard/storing"
+            className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-primary text-primary-foreground hover:opacity-90 transition-opacity"
+          >
+            Buka Portal Storing
+          </Link>
         </div>
       </div>
 
