@@ -14,7 +14,7 @@ const GUILD_ID = process.env.DISCORD_GUILD_ID || "863959415702028318";
 
 export interface VoucherRewardTemplate {
   title: string;
-  category: "FLEET_MAINTENANCE" | "FLEET_BUY" | "MARKET_MOD" | "GARAGE_RENT" | "GARAGE_UPGRADE" | "NC_BOOSTER";
+  category: "FLEET_MAINTENANCE" | "STORING_DELIVERY" | "FLEET_BUY" | "MARKET_MOD" | "GARAGE_RENT" | "GARAGE_UPGRADE" | "NC_BOOSTER";
   discountType: "percentage" | "fixed";
   discountValue: number;
   maxDiscount?: number;

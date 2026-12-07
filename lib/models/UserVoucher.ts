@@ -10,7 +10,7 @@ const userVoucherSchema = new mongoose.Schema(
     description: { type: String, default: "" },
     category: {
       type: String,
-      enum: ["FLEET_MAINTENANCE", "FLEET_BUY", "MARKET_MOD", "GARAGE_RENT", "GARAGE_UPGRADE", "NC_BOOSTER"],
+      enum: ["FLEET_MAINTENANCE", "STORING_DELIVERY", "FLEET_BUY", "MARKET_MOD", "GARAGE_RENT", "GARAGE_UPGRADE", "NC_BOOSTER"],
       required: true,
       index: true,
     },

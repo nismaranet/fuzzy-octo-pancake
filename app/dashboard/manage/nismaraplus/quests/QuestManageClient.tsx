@@ -816,6 +816,7 @@ export default function QuestManageClient({
                             className="w-full px-3 py-1.5 bg-background border border-border rounded-lg text-xs font-bold"
                           >
                             <option value="FLEET_MAINTENANCE">Diskon Servis Armada</option>
+                            <option value="STORING_DELIVERY">Diskon Ongkir Storing Unit</option>
                             <option value="FLEET_BUY">Diskon Beli Armada</option>
                             <option value="GARAGE_RENT">Diskon Operasional Garasi</option>
                             <option value="MARKET_MOD">Diskon Mod Workshop</option>

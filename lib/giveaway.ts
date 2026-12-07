@@ -765,6 +765,8 @@ export async function executeGiveawayDraw(
                 voucherTitle = `Booster NC +${discountVal}% (${durationHrs} Jam)`;
               } else if (reward.voucherCategory === "FLEET_MAINTENANCE") {
                 voucherTitle = discountVal === 100 ? "Bebas Servis Armada (100%)" : `Diskon Servis Truk ${discountVal}%`;
+              } else if (reward.voucherCategory === "STORING_DELIVERY") {
+                voucherTitle = discountVal === 100 ? "Gratis Ongkir Storing Unit (100%)" : `Diskon Ongkir Storing Unit ${discountVal}%`;
               } else if (reward.voucherCategory === "MARKET_MOD") {
                 voucherTitle = `Diskon Mod Market ${discountVal}%`;
               } else if (reward.voucherCategory === "FLEET_BUY") {

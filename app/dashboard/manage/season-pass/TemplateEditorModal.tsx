@@ -634,9 +634,11 @@ export default function TemplateEditorModal({
                             const suggestedVal =
                               nextCat === "NC_BOOSTER"
                                 ? 25
-                                : nextCat === "FLEET_BUY"
-                                  ? 15
-                                  : 25;
+                                : nextCat === "STORING_DELIVERY"
+                                  ? 50
+                                  : nextCat === "FLEET_BUY"
+                                    ? 15
+                                    : 25;
                             updateVoucherField({
                               voucherCategory: nextCat,
                               voucherDiscountValue: suggestedVal,
@@ -648,6 +650,7 @@ export default function TemplateEditorModal({
                         >
                           <option value="NC_BOOSTER">Booster NC (Bonus Pendapatan)</option>
                           <option value="FLEET_MAINTENANCE">Diskon Servis Armada</option>
+                          <option value="STORING_DELIVERY">Diskon Ongkir Storing Unit</option>
                           <option value="FLEET_BUY">Diskon Beli Armada</option>
                           <option value="GARAGE_RENT">Diskon Operasional Garasi</option>
                           <option value="MARKET_MOD">Diskon Mod Workshop</option>

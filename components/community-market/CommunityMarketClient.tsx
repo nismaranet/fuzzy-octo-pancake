@@ -561,6 +561,7 @@ export default function CommunityMarketClient({
             <option value="ALL">Semua Kategori Voucher</option>
             <option value="FLEET_BUY">Dealer Armada (Fleet Buy)</option>
             <option value="FLEET_MAINTENANCE">Servis Armada</option>
+            <option value="STORING_DELIVERY">Ongkir Storing Unit</option>
             <option value="GARAGE_RENT">Operasional Garasi</option>
             <option value="MARKET_MOD">Mod Workshop</option>
             <option value="NC_BOOSTER">NC Booster</option>

@@ -5,7 +5,7 @@ export interface IQuestReward {
   title: string;
   amount?: number;
   // Khusus Voucher
-  voucherCategory?: "FLEET_MAINTENANCE" | "FLEET_BUY" | "MARKET_MOD" | "GARAGE_RENT" | "GARAGE_UPGRADE" | "NC_BOOSTER";
+  voucherCategory?: "FLEET_MAINTENANCE" | "STORING_DELIVERY" | "FLEET_BUY" | "MARKET_MOD" | "GARAGE_RENT" | "GARAGE_UPGRADE" | "NC_BOOSTER";
   voucherDiscountType?: "percentage" | "fixed";
   voucherDiscountValue?: number;
   voucherMaxDiscount?: number;
@@ -70,7 +70,7 @@ const questRewardSchema = new mongoose.Schema(
     amount: { type: Number, default: 0 },
     voucherCategory: {
       type: String,
-      enum: ["FLEET_MAINTENANCE", "FLEET_BUY", "MARKET_MOD", "GARAGE_RENT", "GARAGE_UPGRADE", "NC_BOOSTER"],
+      enum: ["FLEET_MAINTENANCE", "STORING_DELIVERY", "FLEET_BUY", "MARKET_MOD", "GARAGE_RENT", "GARAGE_UPGRADE", "NC_BOOSTER"],
     },
     voucherDiscountType: {
       type: String,

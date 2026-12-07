@@ -60,6 +60,7 @@ function formatWIB(dateInput?: Date | string | null): string {
 const CATEGORY_LABELS: Record<string, string> = {
   PENALTY_TICKET: "Tiket Hapus Penalti",
   FLEET_MAINTENANCE: "Voucher Servis Armada",
+  STORING_DELIVERY: "Voucher Ongkir Storing Unit",
   FLEET_BUY: "Voucher Beli Armada",
   MARKET_MOD: "Voucher Mod Market",
   GARAGE_UPGRADE: "Voucher Upgrade Garasi",

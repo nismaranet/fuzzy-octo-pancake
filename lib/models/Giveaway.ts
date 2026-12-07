@@ -5,7 +5,7 @@ export interface GiveawayRewardItem {
   title: string;
   description?: string;
   amount?: number;
-  voucherCategory?: "FLEET_MAINTENANCE" | "FLEET_BUY" | "NC_BOOSTER" | "MARKET_MOD" | "GARAGE_RENT" | "GARAGE_UPGRADE";
+  voucherCategory?: "FLEET_MAINTENANCE" | "STORING_DELIVERY" | "FLEET_BUY" | "NC_BOOSTER" | "MARKET_MOD" | "GARAGE_RENT" | "GARAGE_UPGRADE";
   voucherDiscountType?: "percentage" | "fixed";
   voucherDiscountValue?: number;
   voucherMaxDiscount?: number;

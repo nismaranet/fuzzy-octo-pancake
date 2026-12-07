@@ -34,6 +34,7 @@ interface CreateBuyOrderModalProps {
 const VOUCHER_CATEGORIES: VoucherCategoryKey[] = [
   "FLEET_BUY",
   "FLEET_MAINTENANCE",
+  "STORING_DELIVERY",
   "GARAGE_RENT",
   "MARKET_MOD",
   "NC_BOOSTER",

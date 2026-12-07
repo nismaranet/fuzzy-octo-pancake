@@ -45,6 +45,7 @@ export interface TemplateEconomySummary {
 
 export const PAYROLL_VOUCHER_CATEGORIES: PayrollVoucherCategory[] = [
   "FLEET_MAINTENANCE",
+  "STORING_DELIVERY",
   "FLEET_BUY",
   "MARKET_MOD",
   "GARAGE_RENT",
@@ -53,6 +54,7 @@ export const PAYROLL_VOUCHER_CATEGORIES: PayrollVoucherCategory[] = [
 
 export const PAYROLL_VOUCHER_CATEGORY_LABELS: Record<PayrollVoucherCategory, string> = {
   FLEET_MAINTENANCE: "Servis Armada",
+  STORING_DELIVERY: "Ongkir Storing Unit",
   FLEET_BUY: "Beli Armada",
   GARAGE_RENT: "Operasional Garasi",
   MARKET_MOD: "Mod Workshop",
@@ -100,6 +102,7 @@ export function computeTemplateEconomySummary(template: {
 
   const voucherCountsByCategory: Record<PayrollVoucherCategory, number> = {
     FLEET_MAINTENANCE: 0,
+    STORING_DELIVERY: 0,
     FLEET_BUY: 0,
     GARAGE_RENT: 0,
     MARKET_MOD: 0,
