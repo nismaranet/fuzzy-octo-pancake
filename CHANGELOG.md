@@ -6,6 +6,24 @@ Format berkas ini mengacu pada [Keep a Changelog](https://keepachangelog.com/id/
 
 ---
 
+## [1.7.1] - 2026-12-07
+
+### Added
+- **Notifikasi Global Otomatis Saat Publikasi Changelog (`lib/models/ChangelogEntry.ts`, `lib/changelog.ts`, `/api/manage/changelog`, `/dashboard/manage/changelog`):**
+  - Menambahkan broadcast notifikasi global otomatis ke seluruh pengguna website saat entri changelog pertama kali diterbitkan, dilengkapi penjaga anti-duplikat `notifiedAt`.
+
+### Changed
+- **Rincian Bonus Driving Score pada Detail Pengiriman (`lib/models/JobHistory.ts`, `app/jobs/[jobId]/page.tsx`):**
+  - Menampilkan baris **Bonus Driving Score Kontrak** dan **Bonus Driving Score Event** secara terpisah pada halaman detail pengiriman agar perhitungan NC lebih transparan.
+- **Keterangan Papan Kontributor Special Contract (`app/special-contracts/[slug]/page.tsx`):**
+  - Memperbarui aturan peringkat kontributor agar selaras dengan perhitungan NC murni Special Contract tanpa menyertakan bonus personal seperti Nismara+ atau Server Booster.
+
+### Fixed
+- **Perbaikan Popup `NEXT_REDIRECT` pada Simpan/Edit Event (`app/actions/contractActions.ts`, `app/actions/convoyActions.ts`, `EditContractForm.tsx`, `EditConvoyForm.tsx`, `convoy/create/page.tsx`):**
+  - Menghapus `redirect()` di dalam Server Action yang sebelumnya tertangkap blok `try/catch` client, lalu menggantinya dengan return `{ success, error }` disertai `revalidatePath()` serta navigasi `router.push()` dan `router.refresh()` di sisi client.
+
+---
+
 ## [1.7.0] - 2026-12-07
 
 ### Added
