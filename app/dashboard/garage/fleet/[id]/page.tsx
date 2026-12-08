@@ -301,7 +301,15 @@ export default async function FleetDetailPage({
                       Estimasi Selesai:{" "}
                       {new Date(
                         activeOrder.maintenanceEndAt,
-                      ).toLocaleDateString("id-ID")}
+                      ).toLocaleString("id-ID", {
+                        timeZone: "Asia/Jakarta",
+                        day: "2-digit",
+                        month: "short",
+                        year: "numeric",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}{" "}
+                      WIB
                     </p>
                   )}
               </div>

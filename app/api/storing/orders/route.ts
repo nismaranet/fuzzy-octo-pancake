@@ -92,7 +92,7 @@ export async function GET(request: Request) {
       openMatch.serviceMode = modeFilter;
     }
 
-    const [openOrders, myActiveOrders, myHistory, moderationOrders] = await Promise.all([
+    const [openOrders, myActiveOrders, inServiceOrders, myHistory, moderationOrders] = await Promise.all([
       db
         .collection("fleetmaintenanceorders")
         .aggregate([
@@ -115,6 +115,21 @@ export async function GET(request: Request) {
             },
           },
           { $sort: { updatedAt: -1 } },
+          ...baseLookupStages,
+        ])
+        .toArray(),
+
+      db
+        .collection("fleetmaintenanceorders")
+        .aggregate([
+          {
+            $match: {
+              status: "in_service",
+              serviceMode: { $in: ["storing_parts", "storing_towing"] },
+            },
+          },
+          { $sort: { maintenanceEndAt: 1, updatedAt: 1 } },
+          { $limit: 100 },
           ...baseLookupStages,
         ])
         .toArray(),
@@ -231,6 +246,7 @@ export async function GET(request: Request) {
       },
       openOrders: serialize(openOrders),
       myActiveOrders: serialize(myActiveOrders),
+      inServiceOrders: serialize(inServiceOrders),
       myHistory: serialize(myHistory),
       moderationOrders: serialize(moderationOrders),
     });

@@ -29,6 +29,12 @@ import type { StoringAccessInfo, StoringDivisionRole } from "@/lib/storingAuth";
 import type { StoringBillingMode, StoringUnitConfig } from "@/lib/webConfig";
 import StoringTimedEventsSection from "./StoringTimedEventsSection";
 import StoringDriverCheckSection from "./StoringDriverCheckSection";
+import {
+  computeServiceProgress,
+  formatDurationHuman,
+  getOrderServicePartTags,
+  STORING_STATUS_LABELS,
+} from "@/lib/storingProgress";
 
 function fmtWIB(d?: string | null) {
   if (!d) return "-";
@@ -97,11 +103,17 @@ export default function StoringManagementPanel({
 
   // Moderation action states
   const [modModal, setModModal] = useState<{
-    kind: "release" | "cancel" | "force_complete";
+    kind: "release" | "cancel" | "force_complete" | "complete_service";
     order: any;
   } | null>(null);
   const [modReason, setModReason] = useState("");
   const [busyModId, setBusyModId] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const timer = setInterval(() => setNowMs(Date.now()), 30000);
+    return () => clearInterval(timer);
+  }, []);
 
   // Head Operational Settings state
   const [settingsForm, setSettingsForm] = useState({
@@ -272,7 +284,9 @@ export default function StoringManagementPanel({
           ? `/api/storing/orders/${modModal.order._id}/release`
           : modModal.kind === "cancel"
             ? `/api/storing/orders/${modModal.order._id}/cancel`
-            : `/api/storing/orders/${modModal.order._id}/force-complete`;
+            : modModal.kind === "complete_service"
+              ? `/api/storing/orders/${modModal.order._id}/complete-service`
+              : `/api/storing/orders/${modModal.order._id}/force-complete`;
       const res = await fetch(endpoint, {
         method: "POST",
         ...NO_CACHE_FETCH_OPTIONS,
@@ -375,6 +389,55 @@ export default function StoringManagementPanel({
   const bounds = config?.pricingBounds;
   const staleHours = Number(config?.rules?.staleClaimAlertHours || 6);
 
+  const { inServiceOrders, pipelineOrders, stuckCount } = useMemo(() => {
+    const inSvc: any[] = [];
+    const pipe: any[] = [];
+    let stuck = 0;
+
+    for (const o of moderationOrders) {
+      if (o.status === "in_service") {
+        const prog = computeServiceProgress(o.maintenanceStartAt, o.maintenanceEndAt, nowMs);
+        if (prog.isOverdue || prog.isMissingSchedule) stuck += 1;
+        inSvc.push({ order: o, prog });
+      } else {
+        const st = o.storing || {};
+        const claimedMs = st.claimedAt ? nowMs - new Date(st.claimedAt).getTime() : 0;
+        const transitOverdueMs =
+          o.status === "storing_in_transit" && st.estimatedArrivalAt
+            ? nowMs - new Date(st.estimatedArrivalAt).getTime()
+            : 0;
+        const readyWaitMs =
+          o.status === "ready_to_service" && st.arrivedAt
+            ? nowMs - new Date(st.arrivedAt).getTime()
+            : 0;
+
+        const isStaleClaim =
+          o.status === "storing_claimed" && claimedMs > staleHours * 60 * 60 * 1000;
+        const isTransitLate = transitOverdueMs > 30 * 60 * 1000;
+        const isReadyStuck = readyWaitMs > 2 * 60 * 60 * 1000;
+
+        if (isStaleClaim || isTransitLate || isReadyStuck) stuck += 1;
+        pipe.push({
+          order: o,
+          isStaleClaim,
+          isTransitLate,
+          transitOverdueMs,
+          isReadyStuck,
+          readyWaitMs,
+        });
+      }
+    }
+
+    inSvc.sort((a, b) => {
+      const aUrgent = a.prog.isOverdue || a.prog.isMissingSchedule ? 0 : 1;
+      const bUrgent = b.prog.isOverdue || b.prog.isMissingSchedule ? 0 : 1;
+      if (aUrgent !== bUrgent) return aUrgent - bUrgent;
+      return (a.prog.endMs ?? Number.MAX_SAFE_INTEGER) - (b.prog.endMs ?? Number.MAX_SAFE_INTEGER);
+    });
+
+    return { inServiceOrders: inSvc, pipelineOrders: pipe, stuckCount: stuck };
+  }, [moderationOrders, nowMs, staleHours]);
+
   return (
     <div className="space-y-5">
       {/* Sub-navigation */}
@@ -382,7 +445,7 @@ export default function StoringManagementPanel({
         {(
           [
             ["analytics", "Laporan & Raport Kru", BarChart3],
-            ["moderation", `Moderasi Order (${moderationOrders.length})`, ShieldAlert],
+            ["moderation", `Moderasi & Servis (${moderationOrders.length})`, ShieldAlert],
             ["driver_check", "Cek Keaktifan Driver", UserSearch],
             ...(access.canManageTimedEvents
               ? [["events", `Event & Promo Tarif (${config?.timedEvents?.length || 0})`, CalendarClock]]
@@ -404,6 +467,11 @@ export default function StoringManagementPanel({
             }`}
           >
             <Icon size={14} /> {label}
+            {id === "moderation" && stuckCount > 0 && (
+              <span className="ml-1 px-1.5 py-0.5 rounded-full bg-red-500/20 text-red-300 border border-red-500/40 text-[10px] font-bold">
+                {stuckCount} tertahan
+              </span>
+            )}
           </button>
         ))}
       </div>
@@ -622,116 +690,354 @@ export default function StoringManagementPanel({
         </div>
       )}
 
-      {/* SUBTAB 2: MODERATION */}
+      {/* SUBTAB 2: MODERATION & ACTIVE SERVICE MONITOR */}
       {subTab === "moderation" && (
-        <div className="space-y-3">
+        <div className="space-y-5">
+          {/* Quick Status Strip */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="rounded-xl border border-border bg-card p-3.5">
+              <p className="text-[11px] text-muted-foreground">Truk Sedang Diservis</p>
+              <p className="text-xl font-bold text-amber-400 tabular-nums mt-0.5">
+                {inServiceOrders.length}
+              </p>
+            </div>
+            <div className="rounded-xl border border-border bg-card p-3.5">
+              <p className="text-[11px] text-muted-foreground">Antrean &amp; Pengiriman Aktif</p>
+              <p className="text-xl font-bold text-foreground tabular-nums mt-0.5">
+                {pipelineOrders.length}
+              </p>
+            </div>
+            <div
+              className={`rounded-xl border p-3.5 ${
+                stuckCount > 0
+                  ? "border-red-500/40 bg-red-500/10"
+                  : "border-border bg-card"
+              }`}
+            >
+              <p className="text-[11px] text-muted-foreground">Perlu Perhatian / Tertahan</p>
+              <p
+                className={`text-xl font-bold tabular-nums mt-0.5 ${
+                  stuckCount > 0 ? "text-red-400" : "text-emerald-400"
+                }`}
+              >
+                {stuckCount}
+              </p>
+            </div>
+          </div>
+
           {moderationOrders.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-border bg-card/50 p-10 text-center text-xs text-muted-foreground">
               Tidak ada order Storing aktif saat ini.
             </div>
           ) : (
-            moderationOrders.map((o) => {
-              const st = o.storing || {};
-              const claimedMs = st.claimedAt ? Date.now() - new Date(st.claimedAt).getTime() : 0;
-              const isStale =
-                o.status === "storing_claimed" && claimedMs > staleHours * 60 * 60 * 1000;
-
-              return (
-                <div
-                  key={o._id}
-                  className="rounded-2xl border border-border bg-card p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
-                >
-                  <div className="space-y-1 text-xs">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono font-bold text-foreground">
-                        {st.spkNumber || o._id}
-                      </span>
-                      <span className="px-2 py-0.5 rounded-full bg-muted text-foreground font-semibold">
-                        {o.status}
-                      </span>
-                      {isStale && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 font-semibold">
-                          <AlertTriangle size={11} /> Perlu Perhatian (&gt;{staleHours}j belum input Job ID)
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-foreground font-semibold">
-                      {o.fleetInfo?.fleet_number} — {st.dispatchFromCity} &rarr; {st.dispatchToCity} (
-                      {Math.round(st.actualDistanceKm || st.estimatedDistanceKm || 0).toLocaleString(
-                        "id-ID"
-                      )}{" "}
-                      km)
-                    </p>
-                    <p className="text-muted-foreground">
-                      Pemilik: {o.driverInfo?.name || o.discordId} • Kru:{" "}
-                      {st.claimedByName || "Belum diambil"}
-                      {st.truckyJobId ? ` • Job #${st.truckyJobId}` : ""}
-                    </p>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    <a
-                      href={`/api/storing/orders/${o._id}/pdf`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="px-3 py-1.5 rounded-lg border border-border text-xs hover:bg-muted"
-                    >
-                      PDF
-                    </a>
-                    {o.status === "ready_to_service" && (
-                      <button
-                        type="button"
-                        disabled={busyModId === o._id}
-                        onClick={() => handleModStartService(o)}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-500 cursor-pointer"
-                      >
-                        <Wrench size={12} /> Servis Sekarang
-                      </button>
-                    )}
-                    {["storing_claimed", "storing_in_transit"].includes(o.status) && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setModModal({ kind: "release", order: o });
-                            setModReason("");
-                          }}
-                          className="px-3 py-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 text-amber-300 text-xs font-semibold hover:bg-amber-500/20 cursor-pointer"
-                        >
-                          Lepas Klaim
-                        </button>
-                        {access.canManageCrew && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setModModal({ kind: "force_complete", order: o });
-                              setModReason("");
-                            }}
-                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-sky-500/40 bg-sky-500/10 text-sky-300 text-xs font-semibold hover:bg-sky-500/20 cursor-pointer"
-                          >
-                            <CheckCircle2 size={12} /> Force Complete
-                          </button>
-                        )}
-                      </>
-                    )}
-                    {["open_for_storing", "storing_claimed", "storing_in_transit"].includes(
-                      o.status
-                    ) && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setModModal({ kind: "cancel", order: o });
-                          setModReason("");
-                        }}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-red-500/40 bg-red-500/10 text-red-400 text-xs font-semibold hover:bg-red-500/20 cursor-pointer"
-                      >
-                        <XCircle size={12} /> Batal + Refund
-                      </button>
-                    )}
-                  </div>
+            <>
+              {/* SECTION A: TRUCKS CURRENTLY IN SERVICE */}
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
+                    <Wrench size={15} className="text-amber-400" />
+                    Truk Sedang Diservis ({inServiceOrders.length})
+                  </h3>
+                  <span className="text-[11px] text-muted-foreground">
+                    Diperbarui otomatis setiap 30 detik
+                  </span>
                 </div>
-              );
-            })
+
+                {inServiceOrders.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-border bg-card/40 p-5 text-center text-xs text-muted-foreground">
+                    Tidak ada armada Storing yang sedang menjalani pengerjaan servis saat ini.
+                  </div>
+                ) : (
+                  inServiceOrders.map(({ order: o, prog }) => {
+                    const st = o.storing || {};
+                    const partTags = getOrderServicePartTags(o);
+                    const isUrgent = prog.isOverdue || prog.isMissingSchedule;
+
+                    return (
+                      <div
+                        key={o._id}
+                        className={`rounded-2xl border p-4 space-y-3 ${
+                          isUrgent
+                            ? "border-red-500/45 bg-red-500/5"
+                            : "border-border bg-card"
+                        }`}
+                      >
+                        <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-3">
+                          <div className="space-y-1 text-xs">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-mono font-bold text-foreground">
+                                {st.spkNumber || o._id}
+                              </span>
+                              <span className="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/35 font-semibold">
+                                Sedang Diservis
+                              </span>
+                              <span className="px-2 py-0.5 rounded-full bg-muted text-muted-foreground font-medium">
+                                {o.serviceMode === "storing_towing"
+                                  ? "Towing Ganti Part"
+                                  : "Antar Sparepart"}
+                              </span>
+                              {isUrgent && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-500/20 text-red-300 border border-red-500/45 font-semibold">
+                                  <AlertTriangle size={11} />
+                                  {prog.isMissingSchedule
+                                    ? "Jadwal tidak terbaca (tertahan)"
+                                    : `Melewati jadwal ${formatDurationHuman(prog.overdueMs)}`}
+                                </span>
+                              )}
+                            </div>
+
+                            <p className="text-foreground font-semibold">
+                              {o.fleetInfo?.fleet_number || "-"}
+                              {o.modelInfo?.name ? ` (${o.modelInfo.name})` : ""} •{" "}
+                              {st.dispatchFromCity || "-"} &rarr; {st.dispatchToCity || "-"} (
+                              {Math.round(
+                                st.actualDistanceKm || st.estimatedDistanceKm || 0
+                              ).toLocaleString("id-ID")}{" "}
+                              km)
+                            </p>
+
+                            <p className="text-muted-foreground">
+                              Pemilik: {o.driverInfo?.name || o.discordId} • Kru:{" "}
+                              {st.claimedByName || "-"}
+                              {st.truckyJobId ? (
+                                <>
+                                  {" "}•{" "}
+                                  <Link
+                                    href={`/jobs/${st.truckyJobId}`}
+                                    className="text-primary hover:underline font-mono inline-flex items-center gap-0.5"
+                                  >
+                                    Job #{st.truckyJobId} <ExternalLink size={10} />
+                                  </Link>
+                                </>
+                              ) : null}
+                            </p>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            <a
+                              href={`/api/storing/orders/${o._id}/pdf`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="px-3 py-1.5 rounded-lg border border-border text-xs hover:bg-muted"
+                            >
+                              PDF
+                            </a>
+                            <button
+                              type="button"
+                              disabled={busyModId === o._id}
+                              onClick={() => {
+                                setModModal({ kind: "complete_service", order: o });
+                                setModReason(
+                                  prog.isOverdue
+                                    ? "Penyelesaian manual karena jadwal servis sudah terlewati"
+                                    : ""
+                                );
+                              }}
+                              className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                                isUrgent
+                                  ? "bg-red-600 text-white hover:bg-red-500"
+                                  : "border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20"
+                              }`}
+                            >
+                              <CheckCircle2 size={12} /> Selesaikan Servis Manual
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Service Progress Bar & Schedule */}
+                        <div className="rounded-xl bg-background/60 border border-border/60 p-3 space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                            <span className="text-muted-foreground flex items-center gap-1.5">
+                              <Clock size={12} />
+                              Durasi {o.serviceDuration || 1} hari
+                              {st.serviceStartedByName
+                                ? ` • Dimulai oleh ${st.serviceStartedByName}`
+                                : ""}
+                            </span>
+                            <span
+                              className={`font-bold tabular-nums ${
+                                isUrgent ? "text-red-400" : "text-amber-400"
+                              }`}
+                            >
+                              {prog.isMissingSchedule
+                                ? "Jadwal kosong"
+                                : `${prog.percent}% • ${prog.statusText}`}
+                            </span>
+                          </div>
+
+                          <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
+                            <div
+                              className={`h-full rounded-full transition-all duration-500 ${
+                                isUrgent ? "bg-red-500" : "bg-amber-400"
+                              }`}
+                              style={{
+                                width: `${prog.isMissingSchedule ? 100 : prog.percent}%`,
+                              }}
+                            />
+                          </div>
+
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                            <span>Mulai: {fmtWIB(o.maintenanceStartAt)}</span>
+                            <span>Target Selesai: {fmtWIB(o.maintenanceEndAt)}</span>
+                          </div>
+
+                          {partTags.length > 0 && (
+                            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                              {partTags.map((pt) => (
+                                <span
+                                  key={pt.key}
+                                  className={`px-2 py-0.5 rounded-full text-[11px] font-medium border ${
+                                    pt.isReplace
+                                      ? "bg-purple-500/10 text-purple-300 border-purple-500/30"
+                                      : "bg-card text-foreground border-border"
+                                  }`}
+                                >
+                                  {pt.label} ({pt.isReplace ? "Ganti Baru" : "Servis Rutin"})
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+
+              {/* SECTION B: QUEUE & ACTIVE DELIVERIES */}
+              <div className="space-y-3 pt-2">
+                <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
+                  <ShieldAlert size={15} className="text-primary" />
+                  Antrean &amp; Pengiriman Aktif ({pipelineOrders.length})
+                </h3>
+
+                {pipelineOrders.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-border bg-card/40 p-5 text-center text-xs text-muted-foreground">
+                    Tidak ada order yang sedang menunggu kru atau dalam pengiriman.
+                  </div>
+                ) : (
+                  pipelineOrders.map(
+                    ({
+                      order: o,
+                      isStaleClaim,
+                      isTransitLate,
+                      transitOverdueMs,
+                      isReadyStuck,
+                      readyWaitMs,
+                    }) => {
+                      const st = o.storing || {};
+                      const statusLabel = STORING_STATUS_LABELS[o.status] || o.status;
+
+                      return (
+                        <div
+                          key={o._id}
+                          className="rounded-2xl border border-border bg-card p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+                        >
+                          <div className="space-y-1 text-xs">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-mono font-bold text-foreground">
+                                {st.spkNumber || o._id}
+                              </span>
+                              <span className="px-2 py-0.5 rounded-full bg-muted text-foreground font-semibold">
+                                {statusLabel}
+                              </span>
+                              {isStaleClaim && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 font-semibold">
+                                  <AlertTriangle size={11} /> Perlu Perhatian (&gt;{staleHours}j belum input Job ID)
+                                </span>
+                              )}
+                              {isTransitLate && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 font-semibold">
+                                  <AlertTriangle size={11} /> Melewati estimasi tiba ({formatDurationHuman(transitOverdueMs)})
+                                </span>
+                              )}
+                              {isReadyStuck && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-500/20 text-red-300 border border-red-500/40 font-semibold">
+                                  <AlertTriangle size={11} /> Belum mulai servis ({formatDurationHuman(readyWaitMs)} sejak tiba)
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-foreground font-semibold">
+                              {o.fleetInfo?.fleet_number} • {st.dispatchFromCity} &rarr; {st.dispatchToCity} (
+                              {Math.round(st.actualDistanceKm || st.estimatedDistanceKm || 0).toLocaleString(
+                                "id-ID"
+                              )}{" "}
+                              km)
+                            </p>
+                            <p className="text-muted-foreground">
+                              Pemilik: {o.driverInfo?.name || o.discordId} • Kru:{" "}
+                              {st.claimedByName || "Belum diambil"}
+                              {st.truckyJobId ? ` • Job #${st.truckyJobId}` : ""}
+                            </p>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2">
+                            <a
+                              href={`/api/storing/orders/${o._id}/pdf`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="px-3 py-1.5 rounded-lg border border-border text-xs hover:bg-muted"
+                            >
+                              PDF
+                            </a>
+                            {o.status === "ready_to_service" && (
+                              <button
+                                type="button"
+                                disabled={busyModId === o._id}
+                                onClick={() => handleModStartService(o)}
+                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-500 cursor-pointer"
+                              >
+                                <Wrench size={12} /> Servis Sekarang
+                              </button>
+                            )}
+                            {["storing_claimed", "storing_in_transit"].includes(o.status) && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setModModal({ kind: "release", order: o });
+                                    setModReason("");
+                                  }}
+                                  className="px-3 py-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 text-amber-300 text-xs font-semibold hover:bg-amber-500/20 cursor-pointer"
+                                >
+                                  Lepas Klaim
+                                </button>
+                                {access.canManageCrew && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setModModal({ kind: "force_complete", order: o });
+                                      setModReason("");
+                                    }}
+                                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-sky-500/40 bg-sky-500/10 text-sky-300 text-xs font-semibold hover:bg-sky-500/20 cursor-pointer"
+                                  >
+                                    <CheckCircle2 size={12} /> Force Complete
+                                  </button>
+                                )}
+                              </>
+                            )}
+                            {["open_for_storing", "storing_claimed", "storing_in_transit"].includes(
+                              o.status
+                            ) && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setModModal({ kind: "cancel", order: o });
+                                  setModReason("");
+                                }}
+                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-red-500/40 bg-red-500/10 text-red-400 text-xs font-semibold hover:bg-red-500/20 cursor-pointer"
+                              >
+                                <XCircle size={12} /> Batal + Refund
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    }
+                  )
+                )}
+              </div>
+            </>
           )}
         </div>
       )}
@@ -1423,14 +1729,18 @@ export default function StoringManagementPanel({
                 ? `Lepas Klaim (${modModal.order.storing?.spkNumber})`
                 : modModal.kind === "cancel"
                   ? `Batalkan & Refund (${modModal.order.storing?.spkNumber})`
-                  : `Verifikasi Manual / Force Complete (${modModal.order.storing?.spkNumber})`}
+                  : modModal.kind === "complete_service"
+                    ? `Selesaikan Servis Manual (${modModal.order.storing?.spkNumber})`
+                    : `Verifikasi Manual / Force Complete (${modModal.order.storing?.spkNumber})`}
             </h3>
             <p className="text-xs text-muted-foreground">
               {modModal.kind === "force_complete"
                 ? "Gunakan hanya untuk kasus force majeure (mis. job canceled akibat update versi game / crash mendekati tujuan). Upah kru akan langsung dicairkan."
-                : modModal.kind === "cancel"
-                  ? "Order akan dibatalkan, seluruh dana NC & voucher dikembalikan ke driver, dan channel tiket Discord akan diarsipkan lalu dihapus."
-                  : "Klaim kru akan dilepas dan order kembali ke antrean terbuka."}
+                : modModal.kind === "complete_service"
+                  ? "Status armada akan langsung dikembalikan ke aktif, interval servis dan komponen diperbarui, arsip BAST dikirim, serta channel tiket Discord ditutup."
+                  : modModal.kind === "cancel"
+                    ? "Order akan dibatalkan, seluruh dana NC & voucher dikembalikan ke driver, dan channel tiket Discord akan diarsipkan lalu dihapus."
+                    : "Klaim kru akan dilepas dan order kembali ke antrean terbuka."}
             </p>
             <textarea
               rows={3}

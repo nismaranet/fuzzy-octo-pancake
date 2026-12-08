@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Wrench,
@@ -13,9 +13,15 @@ import {
   CheckCircle2,
   Loader2,
   MessageSquare,
+  AlertTriangle,
 } from "lucide-react";
 import { NO_CACHE_FETCH_OPTIONS } from "@/lib/antiCache";
 import { showAlert, showConfirm } from "@/lib/dialog";
+import {
+  computeServiceProgress,
+  formatDurationHuman,
+  getOrderServicePartTags,
+} from "@/lib/storingProgress";
 
 function fmtWIB(d?: string | null) {
   if (!d) return "-";
@@ -63,6 +69,19 @@ export default function StoringOrderTrackerClient({
   const [ratingComment, setRatingComment] = useState("");
   const [submittingRating, setSubmittingRating] = useState(false);
   const [ratedLocal, setRatedLocal] = useState(Boolean(order?.storing?.driverRating?.score));
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (order?.status !== "in_service") return;
+    const timer = setInterval(() => setNowMs(Date.now()), 30000);
+    return () => clearInterval(timer);
+  }, [order?.status]);
+
+  const serviceProgress =
+    order?.status === "in_service"
+      ? computeServiceProgress(order.maintenanceStartAt, order.maintenanceEndAt, nowMs)
+      : null;
+  const partTags = getOrderServicePartTags(order);
 
   const st = order?.storing || {};
   const isTowing = order.serviceMode === "storing_towing";
@@ -225,6 +244,87 @@ export default function StoringOrderTrackerClient({
           );
         })}
       </div>
+
+      {/* Live Service Progress Bar when in_service */}
+      {order.status === "in_service" && serviceProgress && (
+        <div
+          className={`rounded-xl border p-4 space-y-3 ${
+            serviceProgress.isOverdue || serviceProgress.isMissingSchedule
+              ? "bg-red-500/5 border-red-500/35"
+              : "bg-amber-500/5 border-amber-500/30"
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              {serviceProgress.isOverdue || serviceProgress.isMissingSchedule ? (
+                <AlertTriangle size={15} className="text-red-400 shrink-0" />
+              ) : (
+                <Wrench size={15} className="text-amber-400 shrink-0" />
+              )}
+              <span className="text-xs font-bold text-foreground">
+                Progress Pengerjaan Servis
+              </span>
+              {order.serviceDuration ? (
+                <span className="text-[11px] px-2 py-0.5 rounded-full bg-background/70 border border-border text-muted-foreground">
+                  Durasi {order.serviceDuration} hari
+                </span>
+              ) : null}
+            </div>
+            <span
+              className={`text-xs font-bold tabular-nums ${
+                serviceProgress.isOverdue || serviceProgress.isMissingSchedule
+                  ? "text-red-400"
+                  : "text-amber-400"
+              }`}
+            >
+              {serviceProgress.isMissingSchedule
+                ? "Jadwal tidak terbaca"
+                : `${serviceProgress.percent}% • ${serviceProgress.statusText}`}
+            </span>
+          </div>
+
+          <div className="h-2.5 w-full rounded-full bg-background/80 border border-border/60 overflow-hidden">
+            <div
+              className={`h-full rounded-full transition-all duration-500 ${
+                serviceProgress.isOverdue || serviceProgress.isMissingSchedule
+                  ? "bg-red-500"
+                  : "bg-amber-400"
+              }`}
+              style={{ width: `${serviceProgress.isMissingSchedule ? 100 : serviceProgress.percent}%` }}
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+            <span>Mulai: {fmtWIB(order.maintenanceStartAt)}</span>
+            <span>Target Selesai: {fmtWIB(order.maintenanceEndAt)}</span>
+          </div>
+
+          {partTags.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 pt-1">
+              {partTags.map((pt) => (
+                <span
+                  key={pt.key}
+                  className={`px-2 py-0.5 rounded-full text-[11px] font-medium border ${
+                    pt.isReplace
+                      ? "bg-purple-500/10 text-purple-300 border-purple-500/30"
+                      : "bg-background/70 text-foreground border-border"
+                  }`}
+                >
+                  {pt.label} ({pt.isReplace ? "Ganti Baru" : "Servis Rutin"})
+                </span>
+              ))}
+            </div>
+          )}
+
+          {(serviceProgress.isOverdue || serviceProgress.isMissingSchedule) && (
+            <p className="text-xs text-red-300 bg-red-500/10 border border-red-500/25 rounded-lg px-3 py-2">
+              {serviceProgress.isMissingSchedule
+                ? "Jadwal selesai servis belum tercatat dengan benar. Hubungi pengurus Divisi Storing Unit di Discord agar armada dapat diselesaikan."
+                : `Jadwal selesai servis sudah terlewati ${formatDurationHuman(serviceProgress.overdueMs)}. Sistem menyelesaikan servis secara berkala; jika status belum berubah, hubungi pengurus Divisi Storing Unit di Discord.`}
+            </p>
+          )}
+        </div>
+      )}
 
       {/* Live Status Info Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">

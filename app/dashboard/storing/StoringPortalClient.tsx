@@ -31,6 +31,12 @@ import { showAlert, showConfirm } from "@/lib/dialog";
 import { compressImageToWebP } from "@/lib/imageUtils";
 import type { StoringAccessInfo } from "@/lib/storingAuth";
 import { resolveEffectiveStoringConfig } from "@/lib/storingEventsShared";
+import {
+  computeServiceProgress,
+  formatDurationHuman,
+  getOrderServicePartTags,
+  STORING_STATUS_LABELS,
+} from "@/lib/storingProgress";
 import StoringManagementPanel from "./StoringManagementPanel";
 
 function fmtWIB(d?: string | null) {
@@ -66,9 +72,12 @@ export default function StoringPortalClient({
   const router = useRouter();
   const { data: session } = useSession();
 
-  const [tab, setTab] = useState<"board" | "active" | "history" | "manage">("board");
+  const [tab, setTab] = useState<"board" | "active" | "in_service" | "history" | "manage">("board");
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<any>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [completeModalOrder, setCompleteModalOrder] = useState<any | null>(null);
+  const [completeReason, setCompleteReason] = useState("");
   const [gameFilter, setGameFilter] = useState<"all" | "1" | "2">("all");
   const [modeFilter, setModeFilter] = useState<"all" | "storing_parts" | "storing_towing">("all");
 
@@ -118,6 +127,11 @@ export default function StoringPortalClient({
     fetchBoard();
   }, [fetchBoard]);
 
+  useEffect(() => {
+    const timer = setInterval(() => setNowMs(Date.now()), 30000);
+    return () => clearInterval(timer);
+  }, []);
+
   const access: StoringAccessInfo = data?.access || initialAccess;
   const config = data?.config;
   const ongoingJob = data?.ongoingJob;
@@ -130,8 +144,14 @@ export default function StoringPortalClient({
   };
   const openOrders: any[] = data?.openOrders || [];
   const myActiveOrders: any[] = data?.myActiveOrders || [];
+  const inServiceOrders: any[] = data?.inServiceOrders || [];
   const myHistory: any[] = data?.myHistory || [];
   const moderationOrders: any[] = data?.moderationOrders || [];
+
+  const overdueServiceCount = inServiceOrders.filter((o) => {
+    const p = computeServiceProgress(o.maintenanceStartAt, o.maintenanceEndAt, nowMs);
+    return p.isOverdue || p.isMissingSchedule;
+  }).length;
 
   const hasActiveDelivery = myActiveOrders.some((o) =>
     ["storing_claimed", "storing_in_transit"].includes(o.status)
@@ -407,6 +427,40 @@ export default function StoringPortalClient({
     }
   };
 
+  const handleManualCompleteService = async () => {
+    if (!completeModalOrder) return;
+    if (!completeReason.trim()) {
+      await showAlert("Alasan penyelesaian servis manual wajib diisi.");
+      return;
+    }
+    setBusyId(completeModalOrder._id);
+    try {
+      const res = await fetch(
+        `/api/storing/orders/${completeModalOrder._id}/complete-service`,
+        {
+          method: "POST",
+          ...NO_CACHE_FETCH_OPTIONS,
+          headers: {
+            ...NO_CACHE_FETCH_OPTIONS.headers,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ reason: completeReason.trim() }),
+        }
+      );
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Gagal menyelesaikan servis manual.");
+      setCompleteModalOrder(null);
+      setCompleteReason("");
+      await showAlert("Servis armada berhasil diselesaikan dan status armada telah aktif kembali.");
+      await fetchBoard();
+      router.refresh();
+    } catch (err: any) {
+      await showAlert(err?.message || "Gagal menyelesaikan servis manual.");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const tierLabel =
     access.tier === "head"
       ? "Head of Storing"
@@ -509,6 +563,7 @@ export default function StoringPortalClient({
           [
             ["board", `Antrean Order (${openOrders.length})`, ClipboardList],
             ["active", `Misi Aktif Saya (${myActiveOrders.length})`, Truck],
+            ["in_service", `Sedang Diservis (${inServiceOrders.length})`, Wrench],
             ["history", `Riwayat & Upah (${myHistory.length})`, Coins],
             ...(access.canViewAnalytics
               ? [["manage", "Kelola Divisi & Laporan", BarChart3]]
@@ -527,6 +582,11 @@ export default function StoringPortalClient({
           >
             <Icon size={15} />
             {label}
+            {id === "in_service" && overdueServiceCount > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full bg-red-500 text-white text-[10px] font-bold">
+                {overdueServiceCount} tertahan
+              </span>
+            )}
           </button>
         ))}
       </div>
@@ -1050,6 +1110,211 @@ export default function StoringPortalClient({
         </div>
       )}
 
+      {/* TAB 2.5: TRUCKS CURRENTLY IN SERVICE */}
+      {tab === "in_service" && (
+        <div className="space-y-4">
+          {overdueServiceCount > 0 && (
+            <div className="rounded-xl border border-red-500/40 bg-red-500/10 p-3.5 flex items-start gap-3 text-xs text-red-200">
+              <AlertTriangle size={16} className="shrink-0 mt-0.5 text-red-400" />
+              <div>
+                <p className="font-semibold text-red-300">
+                  {overdueServiceCount} armada melewati jadwal selesai servis
+                </p>
+                <p className="mt-0.5 opacity-90">
+                  {access.canModerateOrders
+                    ? "Gunakan tombol Selesaikan Servis Manual jika armada masih tertahan setelah jadwal selesai terlewati."
+                    : "Segera laporkan ke Staff atau Head of Storing jika status tidak selesai otomatis."}
+                </p>
+              </div>
+            </div>
+          )}
+
+          {inServiceOrders.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-border bg-card/50 p-10 text-center space-y-1.5">
+              <p className="text-sm font-semibold text-foreground">
+                Tidak ada truk Storing yang sedang diservis
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Armada yang sudah masuk tahap pengerjaan servis akan tampil di sini beserta progress waktunya.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {inServiceOrders.map((o) => {
+                const st = o.storing || {};
+                const prog = computeServiceProgress(
+                  o.maintenanceStartAt,
+                  o.maintenanceEndAt,
+                  nowMs
+                );
+                const partTags = getOrderServicePartTags(o);
+                const isUrgent = prog.isOverdue || prog.isMissingSchedule;
+                const isMyOrder = String(st.claimedByDiscordId || "") === String(currentDiscordId);
+
+                return (
+                  <div
+                    key={o._id}
+                    className={`rounded-2xl border p-4 sm:p-5 space-y-3.5 ${
+                      isUrgent
+                        ? "border-red-500/45 bg-red-500/5"
+                        : "border-border bg-card"
+                    }`}
+                  >
+                    <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-3">
+                      <div className="space-y-1 text-xs">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono font-bold text-foreground">
+                            {st.spkNumber || o._id}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/35 font-semibold">
+                            Sedang Diservis
+                          </span>
+                          <span className="px-2 py-0.5 rounded-full bg-muted text-muted-foreground font-medium">
+                            {o.serviceMode === "storing_towing"
+                              ? "Towing Ganti Part"
+                              : "Antar Sparepart"}
+                          </span>
+                          {isMyOrder && (
+                            <span className="px-2 py-0.5 rounded-full bg-primary/15 text-primary border border-primary/30 font-semibold">
+                              Ditangani Anda
+                            </span>
+                          )}
+                          {isUrgent && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-500/20 text-red-300 border border-red-500/45 font-semibold">
+                              <AlertTriangle size={11} />
+                              {prog.isMissingSchedule
+                                ? "Jadwal tidak terbaca"
+                                : `Melewati jadwal ${formatDurationHuman(prog.overdueMs)}`}
+                            </span>
+                          )}
+                        </div>
+
+                        <p className="text-sm font-bold text-foreground">
+                          {o.fleetInfo?.fleet_number || "-"}
+                          {o.modelInfo?.name ? ` • ${o.modelInfo.name}` : ""}
+                        </p>
+
+                        <p className="text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-1">
+                          <span>
+                            Pemilik: <strong className="text-foreground">{o.driverInfo?.name || o.discordId}</strong>
+                          </span>
+                          <span>•</span>
+                          <span>
+                            Kru: <strong className="text-foreground">{st.claimedByName || "-"}</strong>
+                          </span>
+                          <span>•</span>
+                          <span>
+                            {st.dispatchFromCity || "-"} &rarr; {st.dispatchToCity || "-"}
+                          </span>
+                          {st.truckyJobId && (
+                            <>
+                              <span>•</span>
+                              <Link
+                                href={`/jobs/${st.truckyJobId}`}
+                                className="inline-flex items-center gap-0.5 text-primary hover:underline font-mono"
+                              >
+                                Job #{st.truckyJobId} <ExternalLink size={10} />
+                              </Link>
+                            </>
+                          )}
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <a
+                          href={`/api/storing/orders/${o._id}/pdf`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-border hover:bg-muted text-xs font-semibold text-foreground"
+                        >
+                          <FileText size={13} /> PDF SPK
+                        </a>
+                        {access.canModerateOrders && (
+                          <button
+                            type="button"
+                            disabled={busyId === o._id}
+                            onClick={() => {
+                              setCompleteModalOrder(o);
+                              setCompleteReason(
+                                prog.isOverdue
+                                  ? "Penyelesaian manual karena jadwal servis sudah terlewati"
+                                  : ""
+                              );
+                            }}
+                            className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                              isUrgent
+                                ? "bg-red-600 text-white hover:bg-red-500"
+                                : "border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20"
+                            }`}
+                          >
+                            <CheckCircle2 size={13} /> Selesaikan Servis Manual
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Progress Bar */}
+                    <div className="rounded-xl bg-background/60 border border-border/60 p-3.5 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <span className="text-muted-foreground flex items-center gap-1.5">
+                          <Clock size={12} />
+                          Durasi {o.serviceDuration || 1} hari
+                          {st.serviceStartedByName
+                            ? ` • Dimulai oleh ${st.serviceStartedByName}`
+                            : ""}
+                        </span>
+                        <span
+                          className={`font-bold tabular-nums ${
+                            isUrgent ? "text-red-400" : "text-amber-400"
+                          }`}
+                        >
+                          {prog.isMissingSchedule
+                            ? "Jadwal tidak terbaca"
+                            : `${prog.percent}% • ${prog.statusText}`}
+                        </span>
+                      </div>
+
+                      <div className="h-2.5 w-full rounded-full bg-muted overflow-hidden">
+                        <div
+                          className={`h-full rounded-full transition-all duration-500 ${
+                            isUrgent ? "bg-red-500" : "bg-amber-400"
+                          }`}
+                          style={{
+                            width: `${prog.isMissingSchedule ? 100 : prog.percent}%`,
+                          }}
+                        />
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                        <span>Mulai: {fmtWIB(o.maintenanceStartAt)}</span>
+                        <span>Target Selesai: {fmtWIB(o.maintenanceEndAt)}</span>
+                      </div>
+
+                      {partTags.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                          {partTags.map((pt) => (
+                            <span
+                              key={pt.key}
+                              className={`px-2 py-0.5 rounded-full text-[11px] font-medium border ${
+                                pt.isReplace
+                                  ? "bg-purple-500/10 text-purple-300 border-purple-500/30"
+                                  : "bg-card text-foreground border-border"
+                              }`}
+                            >
+                              {pt.label} ({pt.isReplace ? "Ganti Baru" : "Servis Rutin"})
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* TAB 3: HISTORY & EARNINGS */}
       {tab === "history" && (
         <div className="space-y-5">
@@ -1103,13 +1368,38 @@ export default function StoringPortalClient({
                 ) : (
                   myHistory.map((o) => {
                     const st = o.storing || {};
+                    const isInService = o.status === "in_service";
+                    const prog = isInService
+                      ? computeServiceProgress(o.maintenanceStartAt, o.maintenanceEndAt, nowMs)
+                      : null;
+                    const statusText = STORING_STATUS_LABELS[o.status] || o.status;
+
                     return (
                       <tr key={o._id} className="hover:bg-muted/20">
-                        <td className="px-4 py-3">
+                        <td className="px-4 py-3 space-y-1">
                           <p className="font-semibold text-foreground">{st.spkNumber || "-"}</p>
-                          <p className="text-muted-foreground">
-                            {o.fleetInfo?.fleet_number || "-"} • {o.status}
-                          </p>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-muted-foreground">
+                              {o.fleetInfo?.fleet_number || "-"}
+                            </span>
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
+                                isInService
+                                  ? prog?.isOverdue || prog?.isMissingSchedule
+                                    ? "bg-red-500/15 text-red-300 border-red-500/35"
+                                    : "bg-amber-500/15 text-amber-300 border-amber-500/35"
+                                  : o.status === "completed"
+                                    ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+                                    : "bg-muted text-muted-foreground border-border"
+                              }`}
+                            >
+                              {isInService && prog
+                                ? prog.isOverdue
+                                  ? "Servis Melewati Jadwal"
+                                  : `Sedang Diservis (${prog.percent}%)`
+                                : statusText}
+                            </span>
+                          </div>
                         </td>
                         <td className="px-4 py-3">
                           <p className="text-foreground">
@@ -1281,6 +1571,48 @@ export default function StoringPortalClient({
               >
                 {busyId === releaseOrder._id && <Loader2 size={13} className="animate-spin" />}
                 Lepas Misi
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Manual Complete Service Modal (Staff/Head/Owner) */}
+      {completeModalOrder && (
+        <div className="fixed inset-0 z-50 bg-background/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl border border-border bg-card p-5 space-y-4 shadow-2xl">
+            <h3 className="text-base font-bold text-foreground">
+              Selesaikan Servis Manual ({completeModalOrder.storing?.spkNumber})
+            </h3>
+            <p className="text-xs text-muted-foreground">
+              Status armada akan langsung dikembalikan ke aktif, interval servis dan komponen diperbarui, arsip BAST dikirim, serta channel tiket Discord ditutup.
+            </p>
+            <textarea
+              rows={3}
+              value={completeReason}
+              onChange={(e) => setCompleteReason(e.target.value)}
+              maxLength={300}
+              placeholder="Tuliskan alasan penyelesaian servis manual untuk catatan audit..."
+              className="w-full rounded-xl border border-input bg-background p-3 text-xs text-foreground"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setCompleteModalOrder(null)}
+                className="px-4 py-2 rounded-xl border border-border text-xs font-semibold text-muted-foreground hover:text-foreground cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={busyId === completeModalOrder._id || !completeReason.trim()}
+                onClick={handleManualCompleteService}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+              >
+                {busyId === completeModalOrder._id && (
+                  <Loader2 size={13} className="animate-spin" />
+                )}
+                Selesaikan Servis
               </button>
             </div>
           </div>

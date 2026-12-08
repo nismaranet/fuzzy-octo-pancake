@@ -192,23 +192,27 @@ export async function POST(
         .findOne({ discordId: assignedCrewId }, { projection: { _id: 1 } });
 
       if (crewDoc) {
-        await Transaction.create({
-          trxId: `TRX-${crypto.randomBytes(4).toString("hex").toUpperCase()}`,
-          discordId: assignedCrewId,
-          userId: crewDoc._id,
-          title: `Upah Storing Unit - Verifikasi Manual (${existing.storing.spkNumber})`,
-          category: "storing_payout",
-          amount: payoutAmount,
-          currency: "NC",
-          status: "success",
-          metadata: {
-            orderId: updatedOrder._id,
-            fleetId: updatedOrder.fleetId,
-            spkNumber: existing.storing.spkNumber,
-            forceCompletedBy: discordId,
-            forceCompletedReason: reason,
-          },
-        });
+        try {
+          await Transaction.create({
+            trxId: `TRX-${crypto.randomBytes(4).toString("hex").toUpperCase()}`,
+            discordId: assignedCrewId,
+            userId: crewDoc._id,
+            title: `Upah Storing Unit - Verifikasi Manual (${existing.storing.spkNumber})`,
+            category: "storing_payout",
+            amount: payoutAmount,
+            currency: "NC",
+            status: "success",
+            metadata: {
+              orderId: updatedOrder._id,
+              fleetId: updatedOrder.fleetId,
+              spkNumber: existing.storing.spkNumber,
+              forceCompletedBy: discordId,
+              forceCompletedReason: reason,
+            },
+          });
+        } catch (trxErr) {
+          console.error("[force-complete] Non-fatal Transaction log error:", trxErr);
+        }
       }
     }
 

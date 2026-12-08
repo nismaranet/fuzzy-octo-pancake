@@ -7,7 +7,7 @@ const TransactionSchema = new mongoose.Schema({
   title: { type: String, required: true },
   category: { 
     type: String, 
-    enum: ["fleet", "maintenance", "nismaraplus", "market", "others"],
+    enum: ["fleet", "maintenance", "storing_payout", "nismaraplus", "market", "others"],
     required: true 
   },
   amount: { type: Number, required: true },
@@ -26,6 +26,9 @@ const TransactionSchema = new mongoose.Schema({
 }, { timestamps: true });
 
 // Avoid compiling model multiple times
+if (process.env.NODE_ENV !== "production") {
+  delete mongoose.models.Transaction;
+}
 const Transaction = mongoose.models.Transaction || mongoose.model("Transaction", TransactionSchema);
 
 export default Transaction;

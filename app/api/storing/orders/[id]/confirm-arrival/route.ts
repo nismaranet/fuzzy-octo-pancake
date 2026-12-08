@@ -263,23 +263,27 @@ export async function POST(
         .findOne({ discordId: assignedCrewId }, { projection: { _id: 1 } });
 
       if (crewUserDoc) {
-        await Transaction.create({
-          trxId: `TRX-${crypto.randomBytes(4).toString("hex").toUpperCase()}`,
-          discordId: assignedCrewId,
-          userId: crewUserDoc._id,
-          title: `Upah Storing Unit (${order.storing.spkNumber})`,
-          category: "storing_payout",
-          amount: payoutAmount,
-          currency: "NC",
-          status: "success",
-          metadata: {
-            orderId: updatedOrder._id,
-            fleetId: updatedOrder.fleetId,
-            spkNumber: order.storing.spkNumber,
-            truckyJobId: order.storing.truckyJobId,
-            distanceKm: drivenDistanceKm,
-          },
-        });
+        try {
+          await Transaction.create({
+            trxId: `TRX-${crypto.randomBytes(4).toString("hex").toUpperCase()}`,
+            discordId: assignedCrewId,
+            userId: crewUserDoc._id,
+            title: `Upah Storing Unit (${order.storing.spkNumber})`,
+            category: "storing_payout",
+            amount: payoutAmount,
+            currency: "NC",
+            status: "success",
+            metadata: {
+              orderId: updatedOrder._id,
+              fleetId: updatedOrder.fleetId,
+              spkNumber: order.storing.spkNumber,
+              truckyJobId: order.storing.truckyJobId,
+              distanceKm: drivenDistanceKm,
+            },
+          });
+        } catch (trxErr) {
+          console.error("[confirm-arrival] Non-fatal Transaction log error:", trxErr);
+        }
       }
     }
 

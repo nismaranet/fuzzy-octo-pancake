@@ -40,6 +40,7 @@ export default function TransactionListUI({ transactions }: { transactions: Tran
     switch (cat) {
       case "fleet": return <Truck className="w-4 h-4 text-primary" />;
       case "maintenance": return <Wrench className="w-4 h-4 text-orange-500" />;
+      case "storing_payout": return <Truck className="w-4 h-4 text-emerald-500" />;
       case "nismaraplus": return <Shield className="w-4 h-4 text-yellow-500" />;
       case "market": return <ShoppingCart className="w-4 h-4 text-green-500" />;
       default: return <Info className="w-4 h-4 text-muted-foreground" />;
@@ -50,6 +51,7 @@ export default function TransactionListUI({ transactions }: { transactions: Tran
     switch (cat) {
       case "fleet": return "Pembelian Fleet";
       case "maintenance": return "Servis Armada";
+      case "storing_payout": return "Upah Storing Unit";
       case "nismaraplus": return "Nismara+ Premium";
       case "market": return "Mod Market";
       default: return "Lainnya";
@@ -93,6 +95,7 @@ export default function TransactionListUI({ transactions }: { transactions: Tran
               <option className="bg-background text-foreground" value="all">Semua Kategori</option>
               <option className="bg-background text-foreground" value="fleet">Fleet</option>
               <option className="bg-background text-foreground" value="maintenance">Servis</option>
+              <option className="bg-background text-foreground" value="storing_payout">Upah Storing</option>
               <option className="bg-background text-foreground" value="nismaraplus">Nismara+</option>
               <option className="bg-background text-foreground" value="market">Market</option>
             </select>

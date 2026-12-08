@@ -36,9 +36,15 @@ function normalizeGameId(raw: any): "ets2" | "ats" {
 
 async function completeOrder(order: any, now: Date) {
   const freedSlotId = order.slotNumber;
-  order.status = "completed";
-  order.slotNumber = null;
-  await order.save();
+  const lockedOrder = await FleetMaintenanceOrder.findOneAndUpdate(
+    { _id: order._id, status: "in_service" },
+    { $set: { status: "completed", slotNumber: null } },
+    { returnDocument: "after" }
+  );
+  if (!lockedOrder) {
+    return;
+  }
+  order = lockedOrder;
 
   const garageSlot = await mongoose.model("GarageSlot").findOne({
     $or: [
