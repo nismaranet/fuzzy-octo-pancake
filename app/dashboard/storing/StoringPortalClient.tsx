@@ -233,7 +233,7 @@ export default function StoringPortalClient({
   const handleSubmitJobId = async (order: any, replacePrevious = false) => {
     const clean = jobIdInput.trim().replace(/^#/, "");
     if (!clean) {
-      await showAlert("Masukkan nomor Job ID Trucky terlebih dahulu.");
+      await showAlert("Masukkan nomor Job ID terlebih dahulu.");
       return;
     }
     setBusyId(order._id);
@@ -810,11 +810,11 @@ export default function StoringPortalClient({
                     <div className="rounded-xl border border-sky-500/30 bg-sky-500/5 p-4 space-y-3">
                       <p className="text-xs font-semibold text-sky-300">
                         {replaceJobMode
-                          ? "Ganti Job ID Trucky (Jika Pengiriman Sebelumnya Dibatalkan)"
-                          : "Panduan Dispatch & Verifikasi Job ID"}
+                          ? "Ganti Job ID (Jika Pengiriman Sebelumnya Dibatalkan)"
+                          : "Panduan Pengiriman & Verifikasi Job ID"}
                       </p>
                       <p className="text-xs text-muted-foreground leading-relaxed">
-                        Buat dispatch di Trucky dari <strong>{st.dispatchFromCity}</strong> menuju{" "}
+                        Jalankan pengiriman lewat Nismara Companion atau Trucky dari <strong>{st.dispatchFromCity}</strong> menuju{" "}
                         <strong>{st.dispatchToCity}</strong> ({order.gameId === "2" ? "ATS" : "ETS2"}).
                         Rekomendasi kargo roleplay:{" "}
                         <strong>
@@ -829,7 +829,7 @@ export default function StoringPortalClient({
                           type="text"
                           value={jobIdInput}
                           onChange={(e) => setJobIdInput(e.target.value)}
-                          placeholder="Masukkan Job ID Trucky (contoh: 28765432)"
+                          placeholder="Masukkan Job ID Nismara Companion atau Trucky (contoh: 32 atau 28765432)"
                           className="flex-1 min-h-[42px] rounded-xl border border-input bg-background px-3.5 text-sm font-mono text-foreground"
                         />
                         <button
@@ -1177,7 +1177,7 @@ export default function StoringPortalClient({
               Konfirmasi Sudah Sampai ({arrivalOrder.storing?.spkNumber})
             </h3>
             <p className="text-xs text-muted-foreground">
-              Sistem akan mengecek status Job #{arrivalOrder.storing?.truckyJobId} di Trucky. Jika sudah selesai, upah Storing langsung dicairkan ke saldo Anda.
+              Sistem akan mengecek status Job #{arrivalOrder.storing?.truckyJobId} dari riwayat perjalanan Anda. Jika sudah selesai, upah Storing langsung dicairkan ke saldo Anda.
             </p>
             <textarea
               rows={2}

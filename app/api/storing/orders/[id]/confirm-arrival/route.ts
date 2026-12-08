@@ -9,7 +9,7 @@ import Fleet from "@/lib/models/Fleet";
 import Transaction from "@/lib/models/Transaction";
 import "@/lib/models/FleetStore";
 import { getWebConfig } from "@/lib/webConfig";
-import { getLiveTruckyJob } from "@/lib/trucky";
+import { resolveStoringJob } from "@/lib/storingJobLookup";
 import { getStoringAccessForUser } from "@/lib/storingAuth";
 import { lookupCityMeta, normalizeGameIdDigit } from "@/lib/storingDistance";
 import { postStoringDiscordMessage } from "@/lib/storingDiscord";
@@ -92,30 +92,30 @@ export async function POST(
       );
     }
 
-    // Live check Trucky API
-    const truckyJob = await getLiveTruckyJob(order.storing.truckyJobId);
-    if (!truckyJob) {
+    // Cek 100% dari MongoDB jobhistories (Nismara Companion & Trucky)
+    const resolvedJob = await resolveStoringJob(db, order.storing.truckyJobId);
+    if (!resolvedJob) {
       return jsonNoCache(
-        { error: "Gagal menghubungi Trucky API untuk mengecek status pengiriman. Coba beberapa saat lagi." },
-        { status: 502 }
+        { error: "Data pengiriman untuk Job ID ini belum ditemukan di riwayat perjalanan. Coba beberapa saat lagi." },
+        { status: 404 }
       );
     }
 
-    if (truckyJob.status === "canceled") {
+    if (resolvedJob.status === "canceled") {
       return jsonNoCache(
         {
-          error: `Job #${order.storing.truckyJobId} tercatat dibatalkan (canceled) di Trucky. Gunakan tombol "Ganti Job ID", lepas klaim, atau hubungi Head of Storing jika terjadi kendala update versi game.`,
+          error: `Job #${order.storing.truckyJobId} tercatat dibatalkan (${resolvedJob.rawStatus}). Gunakan tombol "Ganti Job ID", lepas klaim, atau hubungi Head of Storing jika terjadi kendala update versi game.`,
           truckyStatus: "canceled",
         },
         { status: 400 }
       );
     }
 
-    if (truckyJob.status !== "completed") {
+    if (resolvedJob.status !== "completed") {
       return jsonNoCache(
         {
-          error: `Pengiriman Job #${order.storing.truckyJobId} belum selesai di Trucky (status saat ini: ${truckyJob.status}). Selesaikan pengiriman di game terlebih dahulu.`,
-          truckyStatus: truckyJob.status,
+          error: `Pengiriman Job #${order.storing.truckyJobId} belum selesai (status saat ini: ${resolvedJob.rawStatus}). Selesaikan pengiriman di game terlebih dahulu.`,
+          truckyStatus: resolvedJob.rawStatus,
         },
         { status: 400 }
       );
@@ -124,32 +124,25 @@ export async function POST(
     // Optional requireRealMiles check
     if (
       webConfig.storingUnit.rules.requireRealMiles &&
-      truckyJob.stats_type &&
-      truckyJob.stats_type !== "real_miles"
+      resolvedJob.statsType &&
+      (resolvedJob.statsType.includes("race") || resolvedJob.statsType.includes("invalid"))
     ) {
       return jsonNoCache(
         {
-          error: `Pengiriman Job #${order.storing.truckyJobId} tercatat sebagai "${truckyJob.stats_type}". Aturan Storing saat ini mewajibkan Real Miles.`,
+          error: `Pengiriman Job #${order.storing.truckyJobId} tercatat sebagai "${resolvedJob.statsType}". Aturan Storing saat ini mewajibkan Real Miles.`,
         },
         { status: 400 }
       );
     }
 
     const now = new Date();
-    const jobStartedAt = truckyJob.started_at
-      ? new Date(truckyJob.started_at)
-      : order.storing.jobStartedAt
-        ? new Date(order.storing.jobStartedAt)
-        : now;
-    const jobCompletedAt = truckyJob.completed_at
-      ? new Date(truckyJob.completed_at)
-      : now;
+    const jobStartedAt =
+      resolvedJob.startedAt ||
+      (order.storing.jobStartedAt ? new Date(order.storing.jobStartedAt) : now);
+    const jobCompletedAt = resolvedJob.completedAt || now;
     const createdAt = new Date(order.createdAt || now);
 
-    const realDrivingSeconds = Math.max(
-      0,
-      Math.round(Number(truckyJob.real_driving_time_seconds || 0))
-    );
+    const realDrivingSeconds = Math.max(0, Math.round(Number(resolvedJob.realDrivingSeconds || 0)));
     const elapsedDeliveryMinutes = Math.max(
       1,
       Math.round((jobCompletedAt.getTime() - jobStartedAt.getTime()) / 60000)
@@ -160,10 +153,10 @@ export async function POST(
     );
     const drivenDistanceKm = Math.round(
       Number(
-        truckyJob.driven_distance_km ??
-          truckyJob.planned_distance_km ??
-          order.storing.actualDistanceKm ??
-          order.storing.estimatedDistanceKm ??
+        resolvedJob.drivenDistanceKm ||
+          resolvedJob.plannedDistanceKm ||
+          order.storing.actualDistanceKm ||
+          order.storing.estimatedDistanceKm ||
           0
       )
     );

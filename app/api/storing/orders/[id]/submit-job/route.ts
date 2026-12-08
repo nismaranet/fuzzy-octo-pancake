@@ -6,7 +6,7 @@ import dbConnect from "@/lib/mongoose";
 import FleetMaintenanceOrder from "@/lib/models/FleetMaintenanceOrder";
 import Fleet from "@/lib/models/Fleet";
 import "@/lib/models/FleetStore";
-import { getLiveTruckyJob } from "@/lib/trucky";
+import { isValidStoringJobId, resolveStoringJob } from "@/lib/storingJobLookup";
 import { getStoringAccessForUser } from "@/lib/storingAuth";
 import {
   citiesMatch,
@@ -51,9 +51,9 @@ export async function POST(
     const rawJobId = String(body?.jobId || "").trim().replace(/^#/, "");
     const replacePrevious = Boolean(body?.replacePrevious);
 
-    if (!/^\d{3,15}$/.test(rawJobId)) {
+    if (!isValidStoringJobId(rawJobId)) {
       return jsonNoCache(
-        { error: "Masukkan Job ID Trucky yang valid (hanya angka)." },
+        { error: "Masukkan Job ID yang valid (Nismara Companion atau Trucky)." },
         { status: 400 }
       );
     }
@@ -89,11 +89,11 @@ export async function POST(
         );
       }
       if (!access.canModerateOrders) {
-        const oldJob = await getLiveTruckyJob(order.storing.truckyJobId);
+        const oldJob = await resolveStoringJob(db, order.storing.truckyJobId);
         if (oldJob && oldJob.status !== "canceled") {
           return jsonNoCache(
             {
-              error: `Job #${order.storing.truckyJobId} masih berstatus "${oldJob.status}" di Trucky. Ganti Job ID hanya dapat dilakukan jika job sebelumnya dibatalkan di game, atau hubungi Staff/Head of Storing.`,
+              error: `Job #${order.storing.truckyJobId} masih berstatus "${oldJob.rawStatus}". Ganti Job ID hanya dapat dilakukan jika job sebelumnya dibatalkan di game, atau hubungi Staff/Head of Storing.`,
             },
             { status: 400 }
           );
@@ -119,41 +119,49 @@ export async function POST(
       );
     }
 
-    // Fetch crew's truckyId
+    // Fetch crew's identity
     const assignedDiscordId = String(order.storing?.claimedByDiscordId || discordId);
     const crewDoc = await db
       .collection("users")
       .findOne({ discordId: assignedDiscordId }, { projection: { truckyId: 1, name: 1 } });
 
-    if (!crewDoc?.truckyId) {
+    // Lookup 100% dari MongoDB jobhistories (Nismara Companion & Trucky)
+    const resolvedJob = await resolveStoringJob(db, rawJobId);
+    if (!resolvedJob) {
       return jsonNoCache(
-        { error: "Trucky ID kru belum terhubung di profil website." },
-        { status: 400 }
-      );
-    }
-
-    // Live fetch Trucky API
-    const truckyJob = await getLiveTruckyJob(rawJobId);
-    if (!truckyJob || !truckyJob.id) {
-      return jsonNoCache(
-        { error: `Job ID #${rawJobId} tidak ditemukan di Trucky. Pastikan nomor Job ID benar.` },
+        {
+          error: `Job ID #${rawJobId} belum ditemukan di riwayat perjalanan. Pastikan nomor Job ID benar dan perjalanan sudah tercatat.`,
+        },
         { status: 404 }
       );
     }
 
-    // 1. Validate driver ownership
-    const jobDriverId = Number(truckyJob.driver?.id ?? truckyJob.user_id);
-    if (jobDriverId !== Number(crewDoc.truckyId)) {
+    // 1. Validate driver ownership (Discord ID untuk Nismara Companion/DB, atau Trucky ID)
+    const ownerMatchesDiscord =
+      resolvedJob.driverDiscordId !== null &&
+      String(resolvedJob.driverDiscordId) === assignedDiscordId;
+    const ownerMatchesTrucky =
+      resolvedJob.driverTruckyId !== null &&
+      Boolean(crewDoc?.truckyId) &&
+      Number(resolvedJob.driverTruckyId) === Number(crewDoc?.truckyId);
+
+    if (!ownerMatchesDiscord && !ownerMatchesTrucky) {
+      if (!resolvedJob.driverDiscordId && !crewDoc?.truckyId) {
+        return jsonNoCache(
+          { error: "Trucky ID kru belum terhubung di profil website." },
+          { status: 400 }
+        );
+      }
       return jsonNoCache(
         {
-          error: `Job #${rawJobId} bukan milik kru yang bertugas (pemilik job: ${truckyJob.driver?.name || jobDriverId}).`,
+          error: `Job #${rawJobId} bukan milik kru yang bertugas${resolvedJob.driverName ? ` (pemilik job: ${resolvedJob.driverName})` : ""}.`,
         },
         { status: 400 }
       );
     }
 
     // 2. Validate game match
-    const jobGameId = normalizeGameIdDigit(truckyJob.game_id);
+    const jobGameId = normalizeGameIdDigit(resolvedJob.gameId);
     const orderGameId = normalizeGameIdDigit(order.gameId);
     if (jobGameId !== orderGameId) {
       return jsonNoCache(
@@ -165,9 +173,9 @@ export async function POST(
     }
 
     // 3. Validate status (must not be canceled)
-    if (truckyJob.status === "canceled") {
+    if (resolvedJob.status === "canceled") {
       return jsonNoCache(
-        { error: `Job #${rawJobId} berstatus dibatalkan (canceled) di Trucky.` },
+        { error: `Job #${rawJobId} berstatus dibatalkan (${resolvedJob.rawStatus}).` },
         { status: 400 }
       );
     }
@@ -179,14 +187,14 @@ export async function POST(
     const expectedToId = order.storing?.dispatchToInGameId;
 
     const srcOk = citiesMatch(
-      truckyJob.source_city_name,
-      truckyJob.source_city_id,
+      resolvedJob.sourceCityName,
+      resolvedJob.sourceCityId,
       expectedFrom,
       expectedFromId
     );
     const dstOk = citiesMatch(
-      truckyJob.destination_city_name,
-      truckyJob.destination_city_id,
+      resolvedJob.destinationCityName,
+      resolvedJob.destinationCityId,
       expectedTo,
       expectedToId
     );
@@ -194,7 +202,7 @@ export async function POST(
     if (!srcOk || !dstOk) {
       return jsonNoCache(
         {
-          error: `Rute tidak cocok! Wajib: ${expectedFrom} -> ${expectedTo}. Rute di Job #${rawJobId}: ${truckyJob.source_city_name || "-"} -> ${truckyJob.destination_city_name || "-"}.`,
+          error: `Rute tidak cocok! Wajib: ${expectedFrom} -> ${expectedTo}. Rute di Job #${rawJobId}: ${resolvedJob.sourceCityName || "-"} -> ${resolvedJob.destinationCityName || "-"}.`,
         },
         { status: 400 }
       );
@@ -202,11 +210,7 @@ export async function POST(
 
     // 5. Anti-backdated job check (started_at >= claimedAt - 5 min)
     const now = new Date();
-    const jobStartedAt = truckyJob.started_at
-      ? new Date(truckyJob.started_at)
-      : truckyJob.created_at
-        ? new Date(truckyJob.created_at)
-        : now;
+    const jobStartedAt = resolvedJob.startedAt || now;
     const claimedAt = order.storing?.claimedAt ? new Date(order.storing.claimedAt) : now;
     const fiveMinBeforeClaim = new Date(claimedAt.getTime() - 5 * 60 * 1000);
 
@@ -225,9 +229,9 @@ export async function POST(
 
     const actualDistanceKm = Math.round(
       Number(
-        truckyJob.planned_distance_km ??
-          truckyJob.driven_distance_km ??
-          order.storing?.estimatedDistanceKm ??
+        resolvedJob.plannedDistanceKm ||
+          resolvedJob.drivenDistanceKm ||
+          order.storing?.estimatedDistanceKm ||
           0
       )
     );
@@ -270,10 +274,10 @@ export async function POST(
       {
         action: previousJobId ? "job_replaced" : "job_submitted",
         actorDiscordId: discordId,
-        actorName: session.user.name || crewDoc.name || "Kru Storing",
+        actorName: session.user.name || crewDoc?.name || "Kru Storing",
         note: previousJobId
-          ? `Job ID diganti dari #${previousJobId} ke #${rawJobId} (${truckyJob.source_city_name} -> ${truckyJob.destination_city_name}, ${actualDistanceKm} km)`
-          : `Resi diterbitkan dengan Job ID #${rawJobId} (${truckyJob.source_city_name} -> ${truckyJob.destination_city_name}, ${actualDistanceKm} km, ETA ±${etaMinutes} mnt)`,
+          ? `Job ID diganti dari #${previousJobId} ke #${rawJobId} (${resolvedJob.sourceCityName} -> ${resolvedJob.destinationCityName}, ${actualDistanceKm} km)`
+          : `Resi diterbitkan dengan Job ID #${rawJobId} (${resolvedJob.sourceCityName} -> ${resolvedJob.destinationCityName}, ${actualDistanceKm} km, ETA ±${etaMinutes} mnt)`,
         at: now,
       },
     ];
@@ -329,7 +333,11 @@ export async function POST(
                 : `Resi Pengiriman Diterbitkan (${order.storing.spkNumber})`,
               color: 0x0ea5e9,
               fields: [
-                { name: "Trucky Job ID", value: `#${rawJobId}`, inline: true },
+                {
+                  name: resolvedJob.tracker === "Nismara" ? "Job ID (Nismara Companion)" : "Job ID (Trucky)",
+                  value: `#${rawJobId}`,
+                  inline: true,
+                },
                 {
                   name: "Jarak Aktual",
                   value: `${actualDistanceKm.toLocaleString("id-ID")} km`,
@@ -338,7 +346,7 @@ export async function POST(
                 { name: "Estimasi Tiba", value: etaWIB, inline: true },
                 {
                   name: "Rute Terverifikasi",
-                  value: `${truckyJob.source_city_name} -> ${truckyJob.destination_city_name}`,
+                  value: `${resolvedJob.sourceCityName} -> ${resolvedJob.destinationCityName}`,
                   inline: false,
                 },
                 ...(previousJobId
@@ -380,7 +388,9 @@ export async function POST(
     return jsonNoCache({
       success: true,
       order,
-      truckyStatus: truckyJob.status,
+      truckyStatus: resolvedJob.status,
+      tracker: resolvedJob.tracker,
+      source: resolvedJob.source,
       estimatedArrivalAt: estimatedArrivalAt.toISOString(),
     });
   } catch (err: any) {
