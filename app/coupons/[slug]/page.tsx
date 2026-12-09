@@ -30,6 +30,7 @@ import {
   type CouponType,
   COUPON_TYPE_LABELS,
   formatPoolItemSummary,
+  getCouponEffectiveStatus,
   getCouponRewardSummary,
 } from "@/lib/couponShared";
 
@@ -212,13 +213,9 @@ export default async function CouponDetailPage(props: DetailPageProps) {
 
   const canonicalSlug = coupon.slug || coupon.codeCoupon;
   const now = new Date();
-  const isPending = Boolean(
-    coupon.isScheduled && coupon.startDate && now < new Date(coupon.startDate)
-  );
-  const isExpired = Boolean(
-    (!coupon.isActive && !isPending) ||
-      (coupon.endDate && now > new Date(coupon.endDate))
-  );
+  const effectiveStatus = getCouponEffectiveStatus(coupon, now);
+  const isPending = effectiveStatus === "scheduled";
+  const isExpired = effectiveStatus === "history";
 
   const discordId = String(session.user.discordId || "");
   const driverClaims: any[] = Array.isArray(coupon.driverClaims)

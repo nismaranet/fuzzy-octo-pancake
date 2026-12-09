@@ -11,6 +11,7 @@ import {
   rollCouponReward,
   type RolledCouponReward,
 } from "@/lib/couponEngine";
+import { getCouponEffectiveStatus } from "@/lib/couponShared";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -109,17 +110,16 @@ export async function POST(request: Request) {
       );
     }
 
-    const startDate = coupon.startDate ? new Date(coupon.startDate) : null;
-    const endDate = coupon.endDate ? new Date(coupon.endDate) : null;
+    const effectiveStatus = getCouponEffectiveStatus(coupon, now);
 
-    if (coupon.isScheduled && startDate && now < startDate) {
+    if (effectiveStatus === "scheduled") {
       return jsonNoCache(
         { error: "Kupon ini belum dimulai. Kembali lagi saat jadwal pembukaan tiba." },
         { status: 400 }
       );
     }
 
-    if (!coupon.isActive || (endDate && now > endDate)) {
+    if (effectiveStatus !== "active") {
       return jsonNoCache(
         { error: "Kupon sudah berakhir atau tidak aktif." },
         { status: 400 }
@@ -183,7 +183,21 @@ export async function POST(request: Request) {
 
     const gateFilter: Record<string, unknown> = {
       _id: coupon._id,
-      isActive: true,
+      $and: [
+        {
+          $or: [
+            { isActive: true },
+            { isScheduled: true, startDate: { $lte: now } },
+          ],
+        },
+        {
+          $or: [
+            { endDate: null },
+            { endDate: { $exists: false } },
+            { endDate: { $gt: now } },
+          ],
+        },
+      ],
       "driverClaims.discordId": { $ne: discordId },
     };
 

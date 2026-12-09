@@ -190,6 +190,40 @@ export function formatPoolItemSummary(item: CouponRewardPoolItem): string {
   return formatVoucherConfigSummary(item.voucher);
 }
 
+export type CouponEffectiveStatus = "active" | "scheduled" | "history";
+
+export function getCouponEffectiveStatus(
+  coupon: {
+    isActive?: boolean | null;
+    isScheduled?: boolean | null;
+    startDate?: string | Date | null;
+    endDate?: string | Date | null;
+    [key: string]: unknown;
+  },
+  now: Date = new Date()
+): CouponEffectiveStatus {
+  const nowMs = now.getTime();
+  const startMs = coupon.startDate ? new Date(coupon.startDate).getTime() : 0;
+  const endMs = coupon.endDate ? new Date(coupon.endDate).getTime() : 0;
+
+  if (endMs > 0 && nowMs >= endMs) {
+    return "history";
+  }
+
+  if (coupon.isScheduled) {
+    if (startMs > 0 && nowMs < startMs) {
+      return "scheduled";
+    }
+    return "active";
+  }
+
+  if (coupon.isActive === true) {
+    return "active";
+  }
+
+  return "history";
+}
+
 export function buildBaseCouponSlug(
   nameCoupon?: string | null,
   fallbackCode?: string | null

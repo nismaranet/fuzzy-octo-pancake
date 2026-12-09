@@ -4,7 +4,7 @@ import { Ticket } from "lucide-react";
 import clientPromise from "@/lib/mongodb";
 import CouponClientCard, { type PublicCouponCardData } from "./CouponClientCard";
 
-import { buildBaseCouponSlug } from "@/lib/couponShared";
+import { buildBaseCouponSlug, getCouponEffectiveStatus } from "@/lib/couponShared";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -87,11 +87,10 @@ async function getCouponsData() {
     const history: PublicCouponCardData[] = [];
 
     for (const doc of allCoupons) {
-      const startMs = doc.startDate ? new Date(doc.startDate).getTime() : 0;
-      const endMs = doc.endDate ? new Date(doc.endDate).getTime() : 0;
-      if (doc.isScheduled && startMs > now.getTime()) {
+      const status = getCouponEffectiveStatus(doc, now);
+      if (status === "scheduled") {
         scheduled.push(serializeCoupon(doc, "scheduled"));
-      } else if (doc.isActive !== false && (!endMs || endMs > now.getTime())) {
+      } else if (status === "active") {
         active.push(serializeCoupon(doc, "active"));
       } else {
         history.push(serializeCoupon(doc, "history"));

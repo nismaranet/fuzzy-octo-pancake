@@ -49,6 +49,7 @@ import {
   COUPON_TYPE_LABELS,
   VOUCHER_CATEGORY_LABELS,
   formatPoolItemSummary,
+  getCouponEffectiveStatus,
   getCouponRewardSummary,
 } from "@/lib/couponShared";
 
@@ -480,12 +481,7 @@ export default function CouponManageUI({
   };
 
   const getStatus = (c: any): "active" | "scheduled" | "history" => {
-    const now = Date.now();
-    const startMs = c.startDate ? new Date(c.startDate).getTime() : 0;
-    const endMs = c.endDate ? new Date(c.endDate).getTime() : 0;
-    if (c.isScheduled && startMs > now) return "scheduled";
-    if (c.isActive && (!endMs || endMs > now)) return "active";
-    return "history";
+    return getCouponEffectiveStatus(c);
   };
 
   const stats = useMemo(() => {
