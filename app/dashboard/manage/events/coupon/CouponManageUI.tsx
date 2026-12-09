@@ -28,6 +28,7 @@ import {
   Loader2,
 } from "lucide-react";
 import { compressImageToWebP } from "@/lib/imageUtils";
+import { NO_CACHE_FETCH_OPTIONS } from "@/lib/antiCache";
 import { showAlert, showConfirm } from "@/lib/dialog";
 import { formatWIBDateTimeLocal } from "@/lib/utils";
 import {
@@ -510,7 +511,8 @@ export default function CouponManageUI({
         const q = search.toLowerCase();
         const hit =
           String(c.nameCoupon || "").toLowerCase().includes(q) ||
-          String(c.codeCoupon || "").toLowerCase().includes(q);
+          String(c.codeCoupon || "").toLowerCase().includes(q) ||
+          String(c.slug || "").toLowerCase().includes(q);
         if (!hit) return false;
       }
       return true;
@@ -650,14 +652,20 @@ export default function CouponManageUI({
       let finalImageUrl = formData.imageUrl;
 
       if (bannerFile) {
-        const isGif = bannerFile.type === "image/gif";
+        const isNPlus = (session?.user as any)?.nismaraplus?.status === true;
+        const isGif = isNPlus && bannerFile.type === "image/gif";
         const uploadFile = isGif ? bannerFile : await compressImageToWebP(bannerFile);
         const presignRes = await fetch("/api/upload", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          ...NO_CACHE_FETCH_OPTIONS,
+          headers: {
+            ...NO_CACHE_FETCH_OPTIONS.headers,
+            "Content-Type": "application/json",
+          },
           body: JSON.stringify({
-            filename: uploadFile.name,
-            contentType: uploadFile.type,
+            fileName: uploadFile.name,
+            fileType: uploadFile.type,
+            fileSize: uploadFile.size,
             folder: "events/coupons",
           }),
         });
@@ -947,7 +955,7 @@ export default function CouponManageUI({
 
                 <div className="px-5 py-3 border-t border-border bg-muted/20 flex items-center justify-between gap-2">
                   <Link
-                    href={`/coupons/${c.codeCoupon}`}
+                    href={`/coupons/${c.slug || c.codeCoupon}`}
                     target="_blank"
                     className="inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline"
                   >

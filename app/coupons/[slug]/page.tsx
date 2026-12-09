@@ -2,7 +2,7 @@ import React from "react";
 import type { Metadata } from "next";
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/app/api/auth/[...nextauth]/route";
-import { notFound } from "next/navigation";
+import { notFound, permanentRedirect } from "next/navigation";
 import clientPromise from "@/lib/mongodb";
 import Link from "next/link";
 import {
@@ -38,12 +38,43 @@ export const revalidate = 0;
 export const fetchCache = "force-no-store";
 
 interface DetailPageProps {
-  params: Promise<{ codeCoupon: string }>;
+  params: Promise<{ slug: string }>;
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }
 
 function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function safeDecodeParam(raw: string): string {
+  try {
+    return decodeURIComponent(raw).trim();
+  } catch {
+    return raw.trim();
+  }
+}
+
+async function findCouponByParam(db: any, rawParam: string) {
+  const clean = safeDecodeParam(rawParam);
+  if (!clean) {
+    return { coupon: null as any, matchedBy: null as "slug" | "code" | null };
+  }
+
+  const exactSlug = await db.collection("coupons").findOne({
+    slug: { $regex: new RegExp(`^${escapeRegex(clean)}$`, "i") },
+  });
+  if (exactSlug) {
+    return { coupon: exactSlug, matchedBy: "slug" as const };
+  }
+
+  const byCode = await db.collection("coupons").findOne({
+    codeCoupon: { $regex: new RegExp(`^${escapeRegex(clean)}$`, "i") },
+  });
+  if (byCode) {
+    return { coupon: byCode, matchedBy: "code" as const };
+  }
+
+  return { coupon: null as any, matchedBy: null as "slug" | "code" | null };
 }
 
 function formatWibDate(dateInput: string | Date | null | undefined): string {
@@ -65,27 +96,29 @@ function formatWibDate(dateInput: string | Date | null | undefined): string {
 export async function generateMetadata(
   props: DetailPageProps
 ): Promise<Metadata> {
-  const { codeCoupon } = await props.params;
+  const { slug } = await props.params;
 
   try {
     const client = await clientPromise;
     const db = client.db();
 
-    const coupon = await db.collection("coupons").findOne({
-      codeCoupon: { $regex: new RegExp(`^${escapeRegex(codeCoupon)}$`, "i") },
-    });
+    const { coupon } = await findCouponByParam(db, slug);
 
     if (coupon) {
       const title = `Kupon ${coupon.nameCoupon}`;
       const rewardText = getCouponRewardSummary(coupon);
-      const description = `Klaim kupon ${coupon.codeCoupon} di Nismara Transport untuk kesempatan mendapatkan ${rewardText}.`;
+      const description = `Klaim kupon ${coupon.nameCoupon} di Nismara Transport untuk kesempatan mendapatkan ${rewardText}.`;
       const imageUrl =
         coupon.imageUrl || "https://images.nismara.my.id/227300_188.jpg";
-      const pageUrl = `https://transport.nismara.web.id/coupons/${coupon.codeCoupon}`;
+      const canonicalSlug = coupon.slug || coupon.codeCoupon;
+      const pageUrl = `https://transport.nismara.web.id/coupons/${canonicalSlug}`;
 
       return {
         title,
         description,
+        alternates: {
+          canonical: pageUrl,
+        },
         openGraph: {
           title,
           description,
@@ -121,6 +154,25 @@ export async function generateMetadata(
 }
 
 export default async function CouponDetailPage(props: DetailPageProps) {
+  const { slug } = await props.params;
+  const resolvedSearchParams = await props.searchParams;
+  const currentPage = Math.max(1, Number(resolvedSearchParams.page) || 1);
+  const itemsPerPage = 20;
+
+  const client = await clientPromise;
+  const db = client.db();
+
+  const { coupon, matchedBy } = await findCouponByParam(db, slug);
+
+  // Redirect permanen jika diakses via codeCoupon lama atau casing slug berbeda
+  if (coupon?.slug) {
+    const cleanParam = safeDecodeParam(slug);
+    if (matchedBy === "code" || coupon.slug !== cleanParam) {
+      const pageQuery = currentPage > 1 ? `?page=${currentPage}` : "";
+      permanentRedirect(`/coupons/${coupon.slug}${pageQuery}`);
+    }
+  }
+
   const session = await getServerSession(authOptions);
 
   if (!session || !session.user || !session.user.isDriver) {
@@ -154,22 +206,11 @@ export default async function CouponDetailPage(props: DetailPageProps) {
     );
   }
 
-  const { codeCoupon } = await props.params;
-  const resolvedSearchParams = await props.searchParams;
-  const currentPage = Math.max(1, Number(resolvedSearchParams.page) || 1);
-  const itemsPerPage = 20;
-
-  const client = await clientPromise;
-  const db = client.db();
-
-  const coupon = await db.collection("coupons").findOne({
-    codeCoupon: { $regex: new RegExp(`^${escapeRegex(codeCoupon)}$`, "i") },
-  });
-
   if (!coupon) {
     notFound();
   }
 
+  const canonicalSlug = coupon.slug || coupon.codeCoupon;
   const now = new Date();
   const isPending = Boolean(
     coupon.isScheduled && coupon.startDate && now < new Date(coupon.startDate)
@@ -649,7 +690,7 @@ export default async function CouponDetailPage(props: DetailPageProps) {
               <PaginationControls
                 currentPage={currentPage}
                 totalPages={totalPages}
-                codeCoupon={coupon.codeCoupon}
+                slug={canonicalSlug}
               />
             </div>
           )}

@@ -75,7 +75,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       .toArray(),
     db
       .collection("coupons")
-      .find({}, { projection: { codeCoupon: 1, updatedAt: 1 } })
+      .find({}, { projection: { slug: 1, codeCoupon: 1, updatedAt: 1 } })
       .toArray(),
     db
       .collection("communitygoals")
@@ -197,11 +197,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       priority: 0.7,
     }));
 
-  // 12. Map Coupons (/coupons/[codeCoupon])
+  // 12. Map Coupons (/coupons/[slug])
   const couponEntries = coupons
-    .filter((coupon) => coupon.codeCoupon)
+    .filter((coupon) => coupon.slug || coupon.codeCoupon)
     .map((coupon) => ({
-      url: `${baseUrl}/coupons/${coupon.codeCoupon}`,
+      url: `${baseUrl}/coupons/${coupon.slug || coupon.codeCoupon}`,
       lastModified: coupon.updatedAt || new Date(),
       changeFrequency: "weekly" as const,
       priority: 0.6,

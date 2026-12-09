@@ -43,8 +43,19 @@ export async function POST(request: Request) {
   }
 
   try {
-    // Menggunakan variabel yang sama persis dengan project lamamu
-    const { fileName, fileType, folder, fileSize } = await request.json();
+    // Terima fileName/fileType standar sekaligus fallback filename/contentType agar defensif
+    const body = await request.json();
+    const fileName = body.fileName ?? body.filename;
+    const fileType = body.fileType ?? body.contentType;
+    const folder = body.folder || "uploads";
+    const fileSize = body.fileSize;
+
+    if (typeof fileName !== "string" || !fileName.trim() || typeof fileType !== "string" || !fileType.trim()) {
+      return NextResponse.json(
+        { error: "Parameter nama file atau tipe file tidak lengkap." },
+        { status: 400, headers: NO_CACHE_HEADERS }
+      );
+    }
 
     // Validasi khusus folder audio (khusus Owner, mis. musik Rewind MP3/WAV)
     if (folder === "audio") {
@@ -127,8 +138,8 @@ export async function POST(request: Request) {
       }
     }
 
-    // Bersihkan nama file dari spasi atau karakter aneh (Logika dari kodemu)
-    const cleanFileName = fileName.replace(/[^a-zA-Z0-9.-]/g, "-");
+    // Bersihkan nama file dari spasi atau karakter aneh
+    const cleanFileName = fileName.trim().replace(/[^a-zA-Z0-9.-]/g, "-");
 
     // Format path: folder/userId-timestamp-namafile.jpg
     const userIdentifier =

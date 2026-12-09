@@ -16,9 +16,32 @@ import {
   type CouponType,
   type CouponVoucherConfig,
   COUPON_TYPE_LABELS,
+  buildBaseCouponSlug,
   getCouponRewardSummary,
   formatPoolItemSummary,
 } from "@/lib/couponShared";
+
+async function generateUniqueCouponSlug(
+  db: any,
+  nameCoupon: string,
+  fallbackCode: string,
+  excludeId?: ObjectId
+): Promise<string> {
+  const base = buildBaseCouponSlug(nameCoupon, fallbackCode);
+  let candidate = base;
+  let counter = 2;
+
+  while (true) {
+    const query: Record<string, unknown> = { slug: candidate };
+    if (excludeId) {
+      query._id = { $ne: excludeId };
+    }
+    const taken = await db.collection("coupons").findOne(query, { projection: { _id: 1 } });
+    if (!taken) return candidate;
+    candidate = `${base}-${counter}`;
+    counter += 1;
+  }
+}
 
 export interface CouponMutationInput {
   nameCoupon: string;
@@ -191,9 +214,10 @@ async function sendDiscordCouponMessage(coupon: any) {
   }
 
   const endUnix = Math.floor(new Date(coupon.endDate).getTime() / 1000);
+  const couponUrlSegment = coupon.slug || coupon.codeCoupon;
   detailLines.push(`**Berakhir:** <t:${endUnix}:F> (<t:${endUnix}:R>)`);
   detailLines.push(
-    `\n[Klik di sini untuk melihat & klaim kupon](https://transport.nismara.web.id/coupons/${coupon.codeCoupon})`
+    `\n[Klik di sini untuk melihat & klaim kupon](https://transport.nismara.web.id/coupons/${couponUrlSegment})`
   );
 
   const embed = {
@@ -296,9 +320,12 @@ export async function createCouponAction(data: CouponMutationInput) {
     Math.ceil((endDt.getTime() - startDt.getTime()) / (1000 * 3600 * 24))
   );
 
+  const slug = await generateUniqueCouponSlug(db, nameCoupon, cleanCode);
+
   const newDoc = {
     guildId: process.env.DISCORD_GUILD_ID || process.env.GUILD_ID || "863959415702028318",
     nameCoupon,
+    slug,
     codeCoupon: cleanCode,
     description: String(data.description || "").trim(),
     type,
@@ -337,7 +364,7 @@ export async function createCouponAction(data: CouponMutationInput) {
           enableQuests ? " Selesaikan misi yang tersedia untuk mengeklaim." : ""
         }`,
         type: "info",
-        link: `/coupons/${cleanCode}`,
+        link: `/coupons/${slug}`,
         isRead: false,
       });
     } catch (err) {
@@ -347,6 +374,9 @@ export async function createCouponAction(data: CouponMutationInput) {
 
   revalidatePath("/dashboard/manage/events/coupon");
   revalidatePath("/coupons");
+  revalidatePath(`/coupons/${slug}`);
+  revalidatePath("/calendar");
+  revalidatePath("/");
   return { success: true };
 }
 
@@ -425,11 +455,19 @@ export async function updateCouponAction(
     Math.ceil((endDt.getTime() - startDt.getTime()) / (1000 * 3600 * 24))
   );
 
+  const slug =
+    typeof currentCoupon.slug === "string" && currentCoupon.slug.trim()
+      ? currentCoupon.slug.trim()
+      : await generateUniqueCouponSlug(db, nameCoupon, cleanCode, new ObjectId(couponId));
+
+  const nextImageUrl = data.imageUrl || null;
+
   await db.collection("coupons").updateOne(
     { _id: new ObjectId(couponId) },
     {
       $set: {
         nameCoupon,
+        slug,
         codeCoupon: cleanCode,
         description: String(data.description || "").trim(),
         type,
@@ -443,7 +481,7 @@ export async function updateCouponAction(
         startDate: startDt,
         endDate: endDt,
         durationDays,
-        imageUrl: data.imageUrl || null,
+        imageUrl: nextImageUrl,
         isActive: isCurrentlyActive,
         isScheduled: isTrulyScheduled,
         updatedAt: now,
@@ -451,17 +489,16 @@ export async function updateCouponAction(
     }
   );
 
-  if (
-    currentCoupon.imageUrl &&
-    data.imageUrl &&
-    currentCoupon.imageUrl !== data.imageUrl
-  ) {
+  if (currentCoupon.imageUrl && currentCoupon.imageUrl !== nextImageUrl) {
     await deleteFileFromR2(currentCoupon.imageUrl);
   }
 
   revalidatePath("/dashboard/manage/events/coupon");
   revalidatePath("/coupons");
+  revalidatePath(`/coupons/${slug}`);
   revalidatePath(`/coupons/${cleanCode}`);
+  revalidatePath("/calendar");
+  revalidatePath("/");
   return { success: true };
 }
 
@@ -476,7 +513,7 @@ export async function closeCouponAction(couponId: string) {
 
   const existing = await db
     .collection("coupons")
-    .findOne({ _id: new ObjectId(couponId) }, { projection: { codeCoupon: 1 } });
+    .findOne({ _id: new ObjectId(couponId) }, { projection: { slug: 1, codeCoupon: 1 } });
 
   await db.collection("coupons").updateOne(
     { _id: new ObjectId(couponId) },
@@ -492,9 +529,14 @@ export async function closeCouponAction(couponId: string) {
 
   revalidatePath("/dashboard/manage/events/coupon");
   revalidatePath("/coupons");
+  if (existing?.slug) {
+    revalidatePath(`/coupons/${existing.slug}`);
+  }
   if (existing?.codeCoupon) {
     revalidatePath(`/coupons/${existing.codeCoupon}`);
   }
+  revalidatePath("/calendar");
+  revalidatePath("/");
   return { success: true };
 }
 
@@ -519,5 +561,10 @@ export async function deleteCouponAction(couponId: string) {
 
   revalidatePath("/dashboard/manage/events/coupon");
   revalidatePath("/coupons");
+  if (existing?.slug) {
+    revalidatePath(`/coupons/${existing.slug}`);
+  }
+  revalidatePath("/calendar");
+  revalidatePath("/");
   return { success: true };
 }

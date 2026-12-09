@@ -1,12 +1,35 @@
-import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth/next";
+import { revalidatePath } from "next/cache";
 import { authOptions } from "@/app/api/auth/[...nextauth]/route";
 import clientPromise from "@/lib/mongodb";
 import Notification from "@/lib/models/Notification";
-import mongoose from "mongoose";
-
 import dbConnect from "@/lib/mongoose";
 import { getWebConfig } from "@/lib/webConfig";
+import { jsonNoCache } from "@/lib/antiCache";
+import { buildBaseCouponSlug } from "@/lib/couponShared";
+
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+export const fetchCache = "force-no-store";
+
+async function generateUniqueCouponSlug(
+  db: any,
+  nameCoupon: string,
+  fallbackCode: string
+): Promise<string> {
+  const base = buildBaseCouponSlug(nameCoupon, fallbackCode);
+  let candidate = base;
+  let counter = 2;
+  while (true) {
+    const taken = await db.collection("coupons").findOne(
+      { slug: candidate },
+      { projection: { _id: 1 } }
+    );
+    if (!taken) return candidate;
+    candidate = `${base}-${counter}`;
+    counter += 1;
+  }
+}
 
 async function sendDiscordCouponMessage(coupon: any) {
   const webConfig = await getWebConfig();
@@ -22,9 +45,10 @@ async function sendDiscordCouponMessage(coupon: any) {
     ? `${coupon.minAmount.toLocaleString("id-ID")} - ${coupon.maxAmount.toLocaleString("id-ID")} NC`
     : `${coupon.minAmount} - ${coupon.maxAmount} Tiket`;
 
+  const couponUrlSegment = coupon.slug || coupon.codeCoupon;
   const embed = {
-    title: "🎟️ KUPON BARU TERSEDIA!",
-    description: `Kupon baru telah diterbitkan! Segera klaim sebelum kedaluwarsa.\n\n**Kode Kupon:** \`${coupon.codeCoupon}\`\n**Tipe Hadiah:** ${isNC ? "Nismara Coin" : "Tiket Hapus Penalti"}\n**Total Hadiah:** ${rewardText}\n**Durasi:** ${coupon.durationDays} Hari\n\n[🔗 Klik di sini untuk Klaim Kupon!](https://transport.nismara.web.id/coupons/${coupon.codeCoupon})`,
+    title: "Kupon Baru Tersedia",
+    description: `Kupon baru telah diterbitkan! Segera klaim sebelum kedaluwarsa.\n\n**Kode Kupon:** \`${coupon.codeCoupon}\`\n**Tipe Hadiah:** ${isNC ? "Nismara Coin" : "Tiket Hapus Penalti"}\n**Total Hadiah:** ${rewardText}\n**Durasi:** ${coupon.durationDays} Hari\n\n[Klik di sini untuk Klaim Kupon](https://transport.nismara.web.id/coupons/${couponUrlSegment})`,
     color: isNC ? 0xfacc15 : 0xef4444, // Yellow for NC, Red for Penalty
     image: coupon.imageUrl ? { url: coupon.imageUrl } : undefined,
     timestamp: new Date().toISOString(),
@@ -72,7 +96,7 @@ export async function POST(request: Request) {
 
     // Only managers/admins can create coupons
     if (!session?.user?.discordId) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return jsonNoCache({ error: "Unauthorized" }, { status: 401 });
     }
 
     // Role check (assuming role includes 'manager' or we just check if they are trying to access this route, but better to be safe)
@@ -83,7 +107,7 @@ export async function POST(request: Request) {
       !userRole.includes("founder") &&
       !userRole.includes("manager")
     ) {
-      return NextResponse.json(
+      return jsonNoCache(
         { error: "Forbidden: Management only" },
         { status: 403 },
       );
@@ -111,19 +135,20 @@ export async function POST(request: Request) {
       !endDateString ||
       (isScheduled && !startDateString)
     ) {
-      return NextResponse.json({ error: "Invalid data" }, { status: 400 });
+      return jsonNoCache({ error: "Invalid data" }, { status: 400 });
     }
 
     const client = await clientPromise;
     const db = client.db();
 
     // Check unique codeCoupon (case-insensitive)
+    const escapedCode = String(codeCoupon).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const existingCoupon = await db.collection("coupons").findOne({
-      codeCoupon: { $regex: new RegExp(`^${codeCoupon}$`, "i") },
+      codeCoupon: { $regex: new RegExp(`^${escapedCode}$`, "i") },
     });
 
     if (existingCoupon) {
-      return NextResponse.json(
+      return jsonNoCache(
         { error: "Kode Kupon sudah digunakan, harap gunakan kode lain." },
         { status: 400 }
       );
@@ -134,10 +159,12 @@ export async function POST(request: Request) {
     
     // Calculate durationDays for the Discord embed
     const durationDays = Math.max(1, Math.ceil((endDate.getTime() - startDate.getTime()) / (1000 * 3600 * 24)));
+    const slug = await generateUniqueCouponSlug(db, nameCoupon, codeCoupon);
 
     const newCoupon = {
-      guildId: "863959415702028318",
+      guildId: process.env.DISCORD_GUILD_ID || process.env.GUILD_ID || "863959415702028318",
       nameCoupon,
+      slug,
       codeCoupon, // Use exact casing provided by user
       type, // 'NC' | 'PENALTY_TICKET'
       minAmount,
@@ -151,6 +178,8 @@ export async function POST(request: Request) {
       driverClaims: [], // Array of { discordId, driverId, amount, claimedAt }
       isActive: !isScheduled,
       isScheduled: !!isScheduled,
+      createdAt: new Date(),
+      updatedAt: new Date(),
     };
 
     // Save to DB
@@ -167,21 +196,27 @@ export async function POST(request: Request) {
         const isNC = type === "NC";
         await Notification.create({
           recipient: "global",
-          title: "🎟️ Kupon Baru Tersedia!",
+          title: "Kupon Baru Tersedia",
           message: `Kupon ${nameCoupon} telah terbit. Hadiah berupa ${isNC ? "Nismara Coin" : "Tiket Penghapusan Penalti"}. Segera klaim sebelum kehabisan!`,
           type: "info",
-          link: `/coupons/${codeCoupon}`,
+          link: `/coupons/${slug}`,
           isRead: false,
         });
       }
 
-      return NextResponse.json({ success: true, couponId: result.insertedId });
+      revalidatePath("/dashboard/manage/events/coupon");
+      revalidatePath("/coupons");
+      revalidatePath(`/coupons/${slug}`);
+      revalidatePath("/calendar");
+      revalidatePath("/");
+
+      return jsonNoCache({ success: true, couponId: result.insertedId, slug });
     } else {
       throw new Error("Failed to insert coupon into database");
     }
   } catch (error: any) {
     console.error("Create Coupon Error:", error);
-    return NextResponse.json(
+    return jsonNoCache(
       { error: "Internal Server Error" },
       { status: 500 },
     );

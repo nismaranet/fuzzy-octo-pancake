@@ -83,14 +83,21 @@ export default async function HomeEventsWrapper() {
 
   // 4. COUPONS
   coupons.forEach(c => {
-    if (c.expiredAt) {
+    const endDt = c.endDate || c.expiredAt;
+    const startDt = c.startDate || c.createdAt || endDt;
+    if (startDt || endDt) {
+      const couponSlug =
+        c.slug || slugify(c.nameCoupon || c.codeCoupon || c.code || "coupon");
       events.push({
         id: c._id.toString(),
-        title: `Kupon Spesial: ${c.code}`,
+        title: c.nameCoupon
+          ? `Kupon: ${c.nameCoupon}`
+          : `Kupon Spesial: ${c.codeCoupon || c.code || "Event"}`,
         type: "coupon",
-        date: new Date(c.createdAt || c.expiredAt),
-        endDate: new Date(c.expiredAt),
-        href: `/coupons/${c.code}`,
+        date: new Date(startDt || endDt),
+        endDate: endDt ? new Date(endDt) : undefined,
+        href: `/coupons/${couponSlug}`,
+        imageUrl: c.imageUrl || undefined,
       });
     }
   });

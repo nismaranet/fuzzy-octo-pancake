@@ -347,6 +347,9 @@ export async function POST(request: Request) {
 
     try {
       revalidatePath("/coupons");
+      if (coupon.slug) {
+        revalidatePath(`/coupons/${coupon.slug}`);
+      }
       revalidatePath(`/coupons/${coupon.codeCoupon}`);
       revalidatePath("/dashboard/currency");
       revalidatePath("/dashboard/garage");

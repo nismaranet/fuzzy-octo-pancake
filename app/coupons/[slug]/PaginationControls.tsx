@@ -7,38 +7,38 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 interface PaginationControlsProps {
   currentPage: number;
   totalPages: number;
-  codeCoupon: string;
+  slug: string;
 }
 
-export default function PaginationControls({ currentPage, totalPages, codeCoupon }: PaginationControlsProps) {
-  // Function to generate page numbers to display
+export default function PaginationControls({
+  currentPage,
+  totalPages,
+  slug,
+}: PaginationControlsProps) {
   const getPageNumbers = () => {
-    const pages = [];
-    const maxPagesToShow = 5; // Show at most 5 page numbers
-    
+    const pages: Array<number | "..."> = [];
+    const maxPagesToShow = 5;
+
     if (totalPages <= maxPagesToShow) {
       for (let i = 1; i <= totalPages; i++) {
         pages.push(i);
       }
+    } else if (currentPage <= 3) {
+      for (let i = 1; i <= 4; i++) pages.push(i);
+      pages.push("...");
+      pages.push(totalPages);
+    } else if (currentPage >= totalPages - 2) {
+      pages.push(1);
+      pages.push("...");
+      for (let i = totalPages - 3; i <= totalPages; i++) pages.push(i);
     } else {
-      // Logic for ellipsis and showing current page in the middle
-      if (currentPage <= 3) {
-        for (let i = 1; i <= 4; i++) pages.push(i);
-        pages.push("...");
-        pages.push(totalPages);
-      } else if (currentPage >= totalPages - 2) {
-        pages.push(1);
-        pages.push("...");
-        for (let i = totalPages - 3; i <= totalPages; i++) pages.push(i);
-      } else {
-        pages.push(1);
-        pages.push("...");
-        pages.push(currentPage - 1);
-        pages.push(currentPage);
-        pages.push(currentPage + 1);
-        pages.push("...");
-        pages.push(totalPages);
-      }
+      pages.push(1);
+      pages.push("...");
+      pages.push(currentPage - 1);
+      pages.push(currentPage);
+      pages.push(currentPage + 1);
+      pages.push("...");
+      pages.push(totalPages);
     }
     return pages;
   };
@@ -46,10 +46,10 @@ export default function PaginationControls({ currentPage, totalPages, codeCoupon
   return (
     <div className="flex items-center justify-center gap-2">
       <Link
-        href={`/coupons/${codeCoupon}?page=${currentPage - 1}`}
+        href={`/coupons/${slug}?page=${currentPage - 1}`}
         className={`p-2 rounded-xl border border-border flex items-center justify-center transition-colors ${
-          currentPage === 1 
-            ? "opacity-50 pointer-events-none bg-muted" 
+          currentPage === 1
+            ? "opacity-50 pointer-events-none bg-muted"
             : "hover:bg-primary/10 hover:border-primary/50 text-foreground hover:text-primary"
         }`}
         aria-disabled={currentPage === 1}
@@ -57,13 +57,15 @@ export default function PaginationControls({ currentPage, totalPages, codeCoupon
         <ChevronLeft size={20} />
       </Link>
 
-      {getPageNumbers().map((page, index) => (
+      {getPageNumbers().map((page, index) =>
         page === "..." ? (
-          <span key={`ellipsis-${index}`} className="px-3 text-muted-foreground">...</span>
+          <span key={`ellipsis-${index}`} className="px-3 text-muted-foreground">
+            ...
+          </span>
         ) : (
           <Link
             key={`page-${page}`}
-            href={`/coupons/${codeCoupon}?page=${page}`}
+            href={`/coupons/${slug}?page=${page}`}
             className={`w-10 h-10 flex items-center justify-center rounded-xl border font-bold transition-all ${
               currentPage === page
                 ? "bg-primary text-white border-primary shadow-lg shadow-primary/20 scale-110"
@@ -73,13 +75,13 @@ export default function PaginationControls({ currentPage, totalPages, codeCoupon
             {page}
           </Link>
         )
-      ))}
+      )}
 
       <Link
-        href={`/coupons/${codeCoupon}?page=${currentPage + 1}`}
+        href={`/coupons/${slug}?page=${currentPage + 1}`}
         className={`p-2 rounded-xl border border-border flex items-center justify-center transition-colors ${
-          currentPage === totalPages 
-            ? "opacity-50 pointer-events-none bg-muted" 
+          currentPage === totalPages
+            ? "opacity-50 pointer-events-none bg-muted"
             : "hover:bg-primary/10 hover:border-primary/50 text-foreground hover:text-primary"
         }`}
         aria-disabled={currentPage === totalPages}

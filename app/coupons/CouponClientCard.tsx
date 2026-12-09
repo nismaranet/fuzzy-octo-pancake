@@ -24,6 +24,7 @@ import {
 export interface PublicCouponCardData {
   _id: string;
   nameCoupon: string;
+  slug: string;
   codeCoupon: string;
   description?: string;
   type: CouponType;
@@ -174,7 +175,7 @@ export default function CouponClientCard({
 
         {isDriver ? (
           <Link
-            href={`/coupons/${coupon.codeCoupon}`}
+            href={`/coupons/${coupon.slug || coupon.codeCoupon}`}
             className="w-full min-h-[44px] rounded-xl font-semibold text-sm transition-opacity flex justify-center items-center gap-2 bg-primary text-primary-foreground hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <span>Lihat Detail &amp; Klaim</span>

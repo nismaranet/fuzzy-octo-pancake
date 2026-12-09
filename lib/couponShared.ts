@@ -190,6 +190,29 @@ export function formatPoolItemSummary(item: CouponRewardPoolItem): string {
   return formatVoucherConfigSummary(item.voucher);
 }
 
+export function buildBaseCouponSlug(
+  nameCoupon?: string | null,
+  fallbackCode?: string | null
+): string {
+  const raw = String(nameCoupon || "").trim() || String(fallbackCode || "").trim() || "kupon";
+  const cleaned = raw
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .replace(/--+/g, "-");
+
+  if (cleaned) return cleaned;
+
+  const fallback = String(fallbackCode || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+
+  return fallback || `kupon-${Date.now()}`;
+}
+
 export function getCouponRewardSummary(coupon: any): string {
   const type = (coupon?.type || "NC") as CouponType;
   if (type === "NC") {
