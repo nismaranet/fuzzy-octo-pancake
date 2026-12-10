@@ -17,6 +17,9 @@ export interface DriverPresenceData {
   game: string | null;
   serverType: string | null;
   serverName: string | null;
+  mapId?: string | null;
+  mapName?: string | null;
+  isSupportedMap?: boolean | null;
   nearestCity: string | null;
   locationLabel: string | null;
   lastLocation: string | null;

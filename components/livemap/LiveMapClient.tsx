@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import {
   getCitiesJsonUrl,
   getEnabledLiveMaps,
@@ -31,19 +31,56 @@ const LiveMapCanvas = dynamic(() => import("./LiveMapCanvas"), {
 
 const POLL_INTERVAL_MS = 3000;
 
-export default function LiveMapClient() {
+const MOBILE_MEDIA_QUERY = "(max-width: 767px)";
+
+function subscribeMobile(callback: () => void) {
+  const mql = window.matchMedia(MOBILE_MEDIA_QUERY);
+  mql.addEventListener("change", callback);
+  return () => mql.removeEventListener("change", callback);
+}
+
+function getMobileSnapshot() {
+  return window.matchMedia(MOBILE_MEDIA_QUERY).matches;
+}
+
+function getMobileServerSnapshot() {
+  return false;
+}
+
+interface LiveMapClientProps {
+  initialMapId?: string;
+  initialDriverId?: string;
+}
+
+export default function LiveMapClient({
+  initialMapId,
+  initialDriverId,
+}: LiveMapClientProps) {
   const enabledMaps = useMemo(() => getEnabledLiveMaps(), []);
 
-  const [activeMapId, setActiveMapId] = useState<string>("ets2");
+  const [activeMapId, setActiveMapId] = useState<string>(
+    () => getLiveMapById(initialMapId).id
+  );
   const [allDrivers, setAllDrivers] = useState<LiveDriverPacket[]>([]);
+  const [offMapDrivers, setOffMapDrivers] = useState<LiveDriverPacket[]>([]);
   const [mapCounts, setMapCounts] = useState<Record<string, number>>({});
   const [citiesByMap, setCitiesByMap] = useState<Record<string, MapCityPoint[]>>({});
   const [serverFilter, setServerFilter] = useState<ServerFilter>("all");
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>("all");
-  const [selectedDriverId, setSelectedDriverId] = useState<string | null>(null);
-  const [followDriverId, setFollowDriverId] = useState<string | null>(null);
+  const [selectedDriverId, setSelectedDriverId] = useState<string | null>(
+    initialDriverId || null
+  );
+  const [followDriverId, setFollowDriverId] = useState<string | null>(
+    initialDriverId || null
+  );
   const [showCities, setShowCities] = useState<boolean>(true);
-  const [drawerOpen, setDrawerOpen] = useState<boolean>(true);
+  const isMobile = useSyncExternalStore(
+    subscribeMobile,
+    getMobileSnapshot,
+    getMobileServerSnapshot
+  );
+  const [drawerOpenOverride, setDrawerOpenOverride] = useState<boolean | null>(null);
+  const drawerOpen = drawerOpenOverride ?? !isMobile;
   const [resetSignal, setResetSignal] = useState<number>(0);
   const [flyToDriverSignal, setFlyToDriverSignal] = useState<{
     discordId: string;
@@ -58,29 +95,7 @@ export default function LiveMapClient() {
   const [lastUpdatedAt, setLastUpdatedAt] = useState<string | null>(null);
   const [isPollingPaused, setIsPollingPaused] = useState<boolean>(false);
 
-  const initialQueryAppliedRef = useRef(false);
   const activeMap = useMemo(() => getLiveMapById(activeMapId), [activeMapId]);
-
-  // Read initial URL query (?map=ets2|ats&driver=<discordId>) once on client mount
-  useEffect(() => {
-    if (initialQueryAppliedRef.current) return;
-    initialQueryAppliedRef.current = true;
-
-    const params = new URLSearchParams(window.location.search);
-    const paramMap = params.get("map");
-    const paramDriver = params.get("driver");
-    if (paramMap) {
-      setActiveMapId(getLiveMapById(paramMap).id);
-    }
-    if (paramDriver) {
-      setSelectedDriverId(paramDriver);
-      setFollowDriverId(paramDriver);
-    }
-    // Collapse sidebar by default on narrow mobile screens
-    if (window.innerWidth < 768) {
-      setDrawerOpen(false);
-    }
-  }, []);
 
   // Sync URL query params cleanly without triggering Next.js route reload
   useEffect(() => {
@@ -194,6 +209,9 @@ export default function LiveMapClient() {
         const json = await res.json();
         if (active && json?.success && Array.isArray(json.data)) {
           setAllDrivers(json.data as LiveDriverPacket[]);
+          setOffMapDrivers(
+            Array.isArray(json.offMap) ? (json.offMap as LiveDriverPacket[]) : []
+          );
           if (json.mapCounts && typeof json.mapCounts === "object") {
             setMapCounts(json.mapCounts as Record<string, number>);
           }
@@ -277,7 +295,7 @@ export default function LiveMapClient() {
     setSelectedDriverId(discordId);
     setFlyToDriverSignal({ discordId, nonce: Date.now() });
     if (window.innerWidth < 768) {
-      setDrawerOpen(false);
+      setDrawerOpenOverride(false);
     }
   }, []);
 
@@ -350,19 +368,20 @@ export default function LiveMapClient() {
           setFollowDriverId(null);
           setResetSignal((n) => n + 1);
         }}
-        onToggleDrawer={() => setDrawerOpen((v) => !v)}
+        onToggleDrawer={() => setDrawerOpenOverride(!drawerOpen)}
       />
 
       <DriverListDrawer
         open={drawerOpen}
         drivers={visibleDrivers}
+        offMapDrivers={offMapDrivers}
         selectedDriverId={selectedDriverId}
         followDriverId={followDriverId}
         lastUpdatedAt={lastUpdatedAt}
         isPollingPaused={isPollingPaused}
         mapName={activeMap.name}
         onSelectAndFly={handleSelectAndFly}
-        onClose={() => setDrawerOpen(false)}
+        onClose={() => setDrawerOpenOverride(false)}
       />
 
       <DriverTelemetryCard

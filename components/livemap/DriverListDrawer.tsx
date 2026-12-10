@@ -12,6 +12,7 @@ import {
 interface DriverListDrawerProps {
   open: boolean;
   drivers: LiveDriverPacket[];
+  offMapDrivers: LiveDriverPacket[];
   selectedDriverId: string | null;
   followDriverId: string | null;
   lastUpdatedAt: string | null;
@@ -24,6 +25,7 @@ interface DriverListDrawerProps {
 export default function DriverListDrawer({
   open,
   drivers,
+  offMapDrivers,
   selectedDriverId,
   followDriverId,
   lastUpdatedAt,
@@ -51,6 +53,23 @@ export default function DriverListDrawer({
     });
   }, [drivers, query]);
 
+  const filteredOffMap = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const sorted = [...offMapDrivers].sort((a, b) => (b.speed || 0) - (a.speed || 0));
+    if (!q) return sorted;
+    return sorted.filter((d) => {
+      return (
+        (d.driverName || "").toLowerCase().includes(q) ||
+        (d.fleetNumber || "").toLowerCase().includes(q) ||
+        (d.mapName || "").toLowerCase().includes(q) ||
+        (d.locationLabel || "").toLowerCase().includes(q) ||
+        (d.nearestCity || "").toLowerCase().includes(q)
+      );
+    });
+  }, [offMapDrivers, query]);
+
+  const totalOnline = drivers.length + offMapDrivers.length;
+
   if (!open) return null;
 
   return (
@@ -74,7 +93,7 @@ export default function DriverListDrawer({
               />
             </span>
             <h2 className="text-xs font-black uppercase tracking-wider text-white truncate">
-              Driver Aktif ({drivers.length})
+              Driver Aktif ({totalOnline})
             </h2>
           </div>
           <p className="text-[11px] text-zinc-400 truncate mt-0.5">
@@ -109,24 +128,25 @@ export default function DriverListDrawer({
 
       {/* Driver List */}
       <div className="flex-1 overflow-y-auto p-2.5 space-y-2">
-        {filtered.length === 0 ? (
+        {filtered.length === 0 && filteredOffMap.length === 0 ? (
           <div className="flex flex-col items-center justify-center text-center py-12 px-4">
             <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl border border-white/10 bg-white/5 text-zinc-400">
               <Radio className="h-5 w-5" />
             </div>
             <p className="text-xs font-bold text-zinc-200">
-              {drivers.length === 0
+              {totalOnline === 0
                 ? "Belum ada driver online"
                 : "Driver tidak ditemukan"}
             </p>
             <p className="mt-1 text-[11px] text-zinc-400 leading-relaxed">
-              {drivers.length === 0
+              {totalOnline === 0
                 ? "Buka ETS2 atau ATS bersama Nismara Companion agar posisi kamu tampil di peta."
                 : "Coba ubah kata kunci pencarian atau filter server."}
             </p>
           </div>
         ) : (
-          filtered.map((driver) => {
+          <>
+            {filtered.map((driver) => {
             const accent = getServerAccent(driver.serverType, driver.isPaused);
             const isSelected = selectedDriverId === driver.discordId;
             const isFollowed = followDriverId === driver.discordId;
@@ -219,7 +239,50 @@ export default function DriverListDrawer({
                 </div>
               </button>
             );
-          })
+          })}
+
+              {filteredOffMap.length > 0 && (
+                <div className="pt-2">
+                  <p className="px-1 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-zinc-500">
+                    Di luar peta didukung ({filteredOffMap.length})
+                  </p>
+                  <div className="space-y-2">
+                    {filteredOffMap.map((driver) => {
+                      const speedInt = Math.max(0, Math.round(driver.speed || 0));
+                      return (
+                        <div
+                          key={driver.discordId}
+                          className="rounded-xl border border-amber-400/25 bg-amber-500/[0.06] p-2.5"
+                        >
+                          <div className="flex items-center gap-1.5">
+                            <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
+                              {driver.mapName || driver.mapId || "Mod Map"}
+                            </span>
+                            {driver.fleetNumber && (
+                              <span className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[10px] font-bold text-zinc-200">
+                                {driver.fleetNumber}
+                              </span>
+                            )}
+                            <span className="ml-auto text-[10px] font-bold text-zinc-400">
+                              {driver.isPaused ? "Jeda" : `${speedInt} km/h`}
+                            </span>
+                          </div>
+                          <p className="mt-1 truncate text-xs font-bold text-white">
+                            {driver.driverName}
+                          </p>
+                          <p className="mt-0.5 flex items-center gap-1 truncate text-[11px] text-zinc-400">
+                            <MapPin className="h-3 w-3 shrink-0 text-zinc-500" />
+                            <span className="truncate">
+                              {driver.locationLabel || driver.nearestCity || driver.game}
+                            </span>
+                          </p>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+          </>
         )}
       </div>
     </aside>

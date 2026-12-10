@@ -18,6 +18,8 @@ export interface LiveDriverPacket {
   gameId: "1" | "2" | string;
   game: string;
   mapId?: string;
+  mapName?: string | null;
+  isSupportedMap?: boolean | null;
   fleetNumber: string | null;
   jobCategory: "truck" | "coach" | "car" | string;
   vehicleType: string;

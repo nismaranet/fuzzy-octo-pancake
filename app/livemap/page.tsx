@@ -19,7 +19,12 @@ export const metadata: Metadata = {
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-export default async function LiveMapPage() {
+export default async function LiveMapPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ map?: string; driver?: string }>;
+}) {
+  const params = await searchParams;
   const session = await getServerSession(authOptions);
 
   if (!session?.user) {
@@ -45,5 +50,5 @@ export default async function LiveMapPage() {
     redirect(session.user.isDriver ? "/dashboard" : "/");
   }
 
-  return <LiveMapClient />;
+  return <LiveMapClient initialMapId={params.map} initialDriverId={params.driver} />;
 }
