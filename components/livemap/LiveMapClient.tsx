@@ -36,6 +36,7 @@ export default function LiveMapClient() {
 
   const [activeMapId, setActiveMapId] = useState<string>("ets2");
   const [allDrivers, setAllDrivers] = useState<LiveDriverPacket[]>([]);
+  const [mapCounts, setMapCounts] = useState<Record<string, number>>({});
   const [citiesByMap, setCitiesByMap] = useState<Record<string, MapCityPoint[]>>({});
   const [serverFilter, setServerFilter] = useState<ServerFilter>("all");
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>("all");
@@ -182,15 +183,20 @@ export default function LiveMapClient() {
       }
       setIsPollingPaused(false);
       try {
-        const res = await fetch(`${apiBase}/api/tracker/telemetry/live-map`, {
-          method: "GET",
-          cache: "no-store",
-          signal: AbortSignal.timeout(4000),
-        });
+        const res = await fetch(
+          `${apiBase}/api/tracker/telemetry/live-map?mapId=${encodeURIComponent(activeMap.id)}`,
+          {
+            method: "GET",
+            signal: AbortSignal.timeout(4000),
+          }
+        );
         if (!res.ok) return;
         const json = await res.json();
         if (active && json?.success && Array.isArray(json.data)) {
           setAllDrivers(json.data as LiveDriverPacket[]);
+          if (json.mapCounts && typeof json.mapCounts === "object") {
+            setMapCounts(json.mapCounts as Record<string, number>);
+          }
           setLastUpdatedAt(
             new Date().toLocaleTimeString("id-ID", {
               hour: "2-digit",
@@ -222,20 +228,15 @@ export default function LiveMapClient() {
       if (timer) clearInterval(timer);
       document.removeEventListener("visibilitychange", handleVisibility);
     };
-  }, []);
+  }, [activeMap.id]);
 
-  // Count drivers per enabled map for top switcher badges
+  // Count drivers per enabled map for top switcher badges.
+  // The server returns counts for every map, even when we only fetch one map.
   const mapDriverCounts = useMemo(() => {
     const counts: Record<string, number> = {};
-    for (const m of enabledMaps) counts[m.id] = 0;
-    for (const d of allDrivers) {
-      const driverMap = d.mapId || (String(d.gameId) === "2" ? "ats" : "ets2");
-      if (counts[driverMap] !== undefined) {
-        counts[driverMap] += 1;
-      }
-    }
+    for (const m of enabledMaps) counts[m.id] = Number(mapCounts[m.id] || 0);
     return counts;
-  }, [allDrivers, enabledMaps]);
+  }, [mapCounts, enabledMaps]);
 
   // Drivers filtered to the active map + server + vehicle category
   const visibleDrivers = useMemo(() => {
