@@ -5,7 +5,8 @@ import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/app/api/auth/[...nextauth]/route";
 import { revalidatePath } from "next/cache";
 import { ObjectId } from "mongodb";
-import { verifyTurnstileToken } from "@/lib/turnstile";
+import { headers } from "next/headers";
+import { extractClientIp, verifyTurnstileToken } from "@/lib/turnstile";
 
 interface SubmitSurveyInput {
   surveyUri: string;
@@ -19,12 +20,17 @@ interface SubmitSurveyInput {
 
 export async function submitSurveyAction(data: SubmitSurveyInput) {
   try {
-    // 1. Verifikasi Turnstile (bot protection)
-    const turnstileResult = await verifyTurnstileToken(data.turnstileToken);
+    // 1. Verifikasi keamanan (bot protection)
+    const reqHeaders = await headers();
+    const remoteIp = extractClientIp(reqHeaders);
+    const turnstileResult = await verifyTurnstileToken(data.turnstileToken, {
+      remoteip: remoteIp,
+      expectedAction: "survey",
+    });
     if (!turnstileResult.success) {
       return {
         success: false,
-        error: "Verifikasi keamanan gagal. Selesaikan tantangan Turnstile dan coba lagi.",
+        error: "Verifikasi keamanan gagal. Selesaikan verifikasi lalu coba lagi.",
       };
     }
 

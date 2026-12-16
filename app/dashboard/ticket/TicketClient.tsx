@@ -31,6 +31,7 @@ export default function TicketPage() {
   const [description, setDescription] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileResetSignal, setTurnstileResetSignal] = useState(0);
 
   // Dynamic Fields
   const [dynamicJobId, setDynamicJobId] = useState("");
@@ -130,9 +131,9 @@ export default function TicketPage() {
   const handleSubmitTicket = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    // Validasi Turnstile
+    // Validasi keamanan
     if (!turnstileToken) {
-      await showAlert("⚠️ Selesaikan verifikasi keamanan (Turnstile) terlebih dahulu.");
+      await showAlert("Selesaikan verifikasi keamanan terlebih dahulu.");
       return;
     }
 
@@ -168,16 +169,18 @@ export default function TicketPage() {
         setDynamicReportUser("");
         setDescription("");
         setTurnstileToken(null);
+        setTurnstileResetSignal((n) => n + 1);
         fetchData(1, filterStatus);
         router.refresh();
       } else {
-        // Reset token so user re-solves if Turnstile failed
-        if (data.error?.includes("Turnstile") || data.error?.includes("verifikasi keamanan")) {
-          setTurnstileToken(null);
-        }
+        // Token single-use: selalu reset widget agar user bisa mencoba ulang tanpa refresh
+        setTurnstileToken(null);
+        setTurnstileResetSignal((n) => n + 1);
         await showAlert(data.error);
       }
     } catch (error) {
+      setTurnstileToken(null);
+      setTurnstileResetSignal((n) => n + 1);
       await showAlert("Terjadi kesalahan");
     } finally {
       setSubmitting(false);
@@ -337,6 +340,8 @@ export default function TicketPage() {
                 Selesaikan verifikasi keamanan sebelum mengirim tiket:
               </p>
               <TurnstileWidget
+                action="ticket"
+                resetSignal={turnstileResetSignal}
                 onVerify={(token) => setTurnstileToken(token)}
                 onExpire={() => setTurnstileToken(null)}
                 onError={() => setTurnstileToken(null)}

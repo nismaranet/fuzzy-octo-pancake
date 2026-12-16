@@ -55,7 +55,7 @@ export default function ClaimButton({
   const [timeLeft, setTimeLeft] = useState("");
 
   // Cloudflare Turnstile state (token is single-use, reset on error)
-  const needsTurnstile = Boolean(process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY);
+  const needsTurnstile = true;
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
   const [turnstileKey, setTurnstileKey] = useState(0);
 
@@ -203,8 +203,10 @@ export default function ClaimButton({
 
       {/* Cloudflare Turnstile Widget (hanya tampil saat driver siap klaim) */}
       {canAttemptClaim && (
-        <div key={turnstileKey}>
+        <div>
           <TurnstileWidget
+            action="coupon-claim"
+            resetSignal={turnstileKey}
             onVerify={(tok) => {
               setTurnstileToken(tok);
               if (claimStatus === "error") {

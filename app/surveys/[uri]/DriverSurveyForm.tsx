@@ -14,6 +14,7 @@ export default function DriverSurveyForm({ survey }: { survey: any }) {
   const router = useRouter();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileResetSignal, setTurnstileResetSignal] = useState(0);
 
   // State untuk menampung jawaban driver: { [questionText]: value }
   const [answersState, setAnswersState] = useState<{ [key: string]: any }>({});
@@ -133,13 +134,14 @@ export default function DriverSurveyForm({ survey }: { survey: any }) {
         router.push("/surveys");
         router.refresh();
       } else {
-        // If Turnstile failed, reset widget so user can re-solve
-        if (response.error?.includes("Turnstile") || response.error?.includes("verifikasi")) {
-          setTurnstileToken(null);
-        }
+        // Token single-use: selalu reset widget agar user bisa mencoba ulang
+        setTurnstileToken(null);
+        setTurnstileResetSignal((n) => n + 1);
         await showAlert(`❌ Gagal: ${response.error}`);
       }
     } catch (error) {
+      setTurnstileToken(null);
+      setTurnstileResetSignal((n) => n + 1);
       await showAlert("Terjadi kesalahan jaringan saat mengirim jawaban.");
     } finally {
       setIsSubmitting(false);
@@ -234,6 +236,8 @@ export default function DriverSurveyForm({ survey }: { survey: any }) {
           Selesaikan verifikasi keamanan sebelum mengirim jawaban:
         </p>
         <TurnstileWidget
+          action="survey"
+          resetSignal={turnstileResetSignal}
           onVerify={(token) => setTurnstileToken(token)}
           onExpire={() => setTurnstileToken(null)}
           onError={() => setTurnstileToken(null)}

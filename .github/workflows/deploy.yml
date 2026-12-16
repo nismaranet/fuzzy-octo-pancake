@@ -60,7 +60,7 @@ jobs:
             NEXT_PUBLIC_APP_URL=${{ vars.NEXT_PUBLIC_APP_URL || 'https://transport.nismara.web.id' }}
             NEXT_PUBLIC_R2_PUBLIC_URL=${{ vars.NEXT_PUBLIC_R2_PUBLIC_URL || 'https://images.nismara.my.id' }}
             NEXT_PUBLIC_DISCORD_GUILD_ID=${{ vars.NEXT_PUBLIC_DISCORD_GUILD_ID || '863959415702028318' }}
-            NEXT_PUBLIC_TURNSTILE_SITE_KEY=${{ vars.NEXT_PUBLIC_TURNSTILE_SITE_KEY || secrets.NEXT_PUBLIC_TURNSTILE_SITE_KEY }}
+            NEXT_PUBLIC_TURNSTILE_SITE_KEY=${{ vars.NEXT_PUBLIC_TURNSTILE_SITE_KEY || secrets.NEXT_PUBLIC_TURNSTILE_SITE_KEY || '0x4AAAAAAETRoimmMMoWPTt-' }}
             NEXT_PUBLIC_GA_ID=${{ vars.NEXT_PUBLIC_GA_ID || secrets.NEXT_PUBLIC_GA_ID }}
             NEXT_PUBLIC_HALLOWEEN_THEME=${{ vars.NEXT_PUBLIC_HALLOWEEN_THEME || 'false' }}
 

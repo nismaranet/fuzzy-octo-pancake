@@ -4,7 +4,7 @@ import { authOptions } from "@/app/api/auth/[...nextauth]/route";
 import clientPromise from "@/lib/mongodb";
 import { jsonNoCache } from "@/lib/antiCache";
 import { checkRateLimit } from "@/lib/rateLimit";
-import { verifyTurnstileToken } from "@/lib/turnstile";
+import { extractClientIp, verifyTurnstileToken } from "@/lib/turnstile";
 import { grantVoucher } from "@/lib/voucher";
 import {
   evaluateCouponQuests,
@@ -36,10 +36,12 @@ export async function POST(request: Request) {
       turnstileToken?: string | null;
     };
 
-    // 1. Verifikasi Cloudflare Turnstile PALING AWAL sebelum auth/DB
-    const forwardedFor = request.headers.get("x-forwarded-for");
-    const remoteIp = forwardedFor ? forwardedFor.split(",")[0].trim() : undefined;
-    const turnstileRes = await verifyTurnstileToken(turnstileToken, remoteIp);
+    // 1. Verifikasi keamanan PALING AWAL sebelum auth/DB
+    const remoteIp = extractClientIp(request.headers);
+    const turnstileRes = await verifyTurnstileToken(turnstileToken, {
+      remoteip: remoteIp,
+      expectedAction: "coupon-claim",
+    });
     if (!turnstileRes.success) {
       return jsonNoCache(
         { error: "Verifikasi keamanan gagal. Selesaikan verifikasi lalu coba lagi." },

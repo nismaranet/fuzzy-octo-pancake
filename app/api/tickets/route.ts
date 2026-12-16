@@ -4,7 +4,7 @@ import { authOptions } from "@/app/api/auth/[...nextauth]/route";
 import clientPromise from "@/lib/mongodb";
 import mongoose from "mongoose";
 import Ticket from "@/lib/models/Ticket";
-import { verifyTurnstileToken } from "@/lib/turnstile";
+import { extractClientIp, verifyTurnstileToken } from "@/lib/turnstile";
 import { revalidatePath } from "next/cache";
 
 export const dynamic = "force-dynamic";
@@ -196,11 +196,15 @@ export async function POST(request: Request) {
     const { categoryId, categoryName, subject, description, turnstileToken } =
       await request.json();
 
-    // 1. Verifikasi Turnstile (bot protection)
-    const turnstileResult = await verifyTurnstileToken(turnstileToken);
+    // 1. Verifikasi keamanan (bot protection)
+    const remoteIp = extractClientIp(request.headers);
+    const turnstileResult = await verifyTurnstileToken(turnstileToken, {
+      remoteip: remoteIp,
+      expectedAction: "ticket",
+    });
     if (!turnstileResult.success) {
       return NextResponse.json(
-        { error: "Verifikasi keamanan (Turnstile) gagal. Selesaikan tantangan dan coba lagi." },
+        { error: "Verifikasi keamanan gagal. Selesaikan verifikasi lalu coba lagi." },
         { status: 400 }
       );
     }
